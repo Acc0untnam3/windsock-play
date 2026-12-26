@@ -7,6 +7,8 @@ const HOLD = 10_000, recent = new Map(), wait = ms => new Promise(r => setTimeou
 const get = (url, headers) => fetch(url, { headers: { ...AGENT, ...headers }, signal: AbortSignal.timeout(6000) });
 const drop = async r => { await r.body?.cancel(); return { status: r.status }; };
 
+const tidy = l => l.filter(a => typeof a?.lat == "number" && typeof a?.lon == "number").map(a => Object.fromEntries(FIELDS.filter(k => a[k] != null).map(k => [k, a[k]])));
+
 // adsb.lol limits requests per address, and Cloudflare's addresses are shared, so wait once and try again
 async function adsblol(reg) {
   const url = `https://api.adsb.lol/v2/reg/${reg}`;
@@ -21,50 +23,38 @@ async function adsblol(reg) {
   if (!r.ok) return drop(r);
   const j = await r.json();
   if (j.ac !== null && !Array.isArray(j.ac)) return { status: "unexpected answer" };
-  return { status: 200, ac: (j.ac || []).filter(a => typeof a?.lat == "number" && typeof a?.lon == "number").map(a => Object.fromEntries(FIELDS.filter(k => a[k] != null).map(k => [k, a[k]]))) };
+  return { status: 200, ac: tidy(j.ac || []) };
 }
 
-// OpenSky looks planes up by transponder code. Its own free account gives a private daily allowance.
-let pass = null;
-async function token(env) {
-  if (!env.OPENSKY_ID || !env.OPENSKY_SECRET) return {};
-  if (!pass || pass.until < Date.now()) {
-    const r = await fetch("https://auth.opensky-network.org/auth/realms/opensky-network/protocol/openid-connect/token", { method: "POST", headers: AGENT, body: new URLSearchParams({ grant_type: "client_credentials", client_id: env.OPENSKY_ID, client_secret: env.OPENSKY_SECRET }), signal: AbortSignal.timeout(6000) });
-    if (!r.ok) { await drop(r); throw new Error("sign-in refused"); }
-    const j = await r.json();
-    pass = { value: j.access_token, until: Date.now() + ((j.expires_in || 600) - 60) * 1000 };
-  }
-  return { authorization: `Bearer ${pass.value}` };
-}
-async function opensky(hex, env) {
-  if (!hex) return { status: "needs the plane's transponder code" };
-  const r = await get(`https://opensky-network.org/api/states/all?icao24=${hex}`, await token(env));
-  if (r.status === 401) pass = null;
+// FlyItalyADSB: worldwide, with a free key of its own, so other people's traffic doesn't use up the allowance
+async function flyitaly(reg, key) {
+  if (!key) return { status: "no key yet" };
+  const r = await get(`https://api.flyitalyadsb.com/v2/reg/${reg}`, { "x-api-key": key });
+  if (r.status === 404) { await drop(r); return { status: 200, ac: [] }; } // not seen right now
+  if (r.status === 401) { await drop(r); return { status: "key refused" }; }
   if (!r.ok) return drop(r);
-  const j = await r.json(), now = Date.now() / 1000;
-  return { status: 200, ac: (j.states || []).filter(a => typeof a[5] == "number" && typeof a[6] == "number").map(a => ({ hex: a[0], flight: (a[1] || "").trim(), lat: a[6], lon: a[5], alt_baro: a[8] ? "ground" : a[7] == null ? undefined : Math.round(a[7] * 3.28084), gs: a[9] == null ? undefined : Math.round(a[9] * 19.4384) / 10, track: a[10] ?? undefined, seen_pos: Math.max(0, Math.round(now - (a[3] || a[4]))) })) };
+  return { status: 200, ac: tidy([await r.json()]) };
 }
 
-async function find(reg, hex, env, all) {
+async function find(reg, env) {
   const tried = [];
-  let best = null;
-  for (const [source, ask] of [["adsb.lol", () => adsblol(reg)], ["OpenSky", () => opensky(hex, env)]]) {
+  for (const [source, ask] of [["FlyItalyADSB", () => flyitaly(reg, env.TRACKING_KEY?.trim())], ["adsb.lol", () => adsblol(reg)]]) {
     let a;
-    try { a = await ask(); } catch (e) { a = { status: e?.name == "TimeoutError" ? "timed out" : e?.message == "sign-in refused" ? e.message : "no answer" }; }
+    try { a = await ask(); } catch (e) { a = { status: e?.name == "TimeoutError" ? "timed out" : "no answer" }; }
     tried.push({ source, status: a.status });
-    if (a.ac?.length && !best) { best = { ac: a.ac.slice(0, 1), source }; if (!all) break; }
+    if (a.status === 200) return { ac: a.ac.slice(0, 1), source, tried };
   }
-  return { ...(best || { ac: [], source: null }), tried };
+  return { ac: [], source: null, tried };
 }
 
 // People opening the same plane within ten seconds share one lookup
-function shared(reg, hex, env, all) {
-  const now = Date.now(), key = reg + hex + !!all, hit = recent.get(key);
+function shared(reg, env) {
+  const now = Date.now(), hit = recent.get(reg);
   if (hit && now - hit.at < HOLD) return hit.job;
   for (const [k, v] of recent) if (now - v.at >= HOLD) recent.delete(k);
   if (recent.size > 500) recent.clear();
-  const job = find(reg, hex, env, all);
-  recent.set(key, { at: now, job });
+  const job = find(reg, env);
+  recent.set(reg, { at: now, job });
   return job;
 }
 
@@ -80,13 +70,14 @@ export default {
     if (req.method == "OPTIONS") return new Response(null, { status: 204, headers: { ...head, "access-control-allow-methods": "GET", "access-control-max-age": "86400" } });
     if (req.method != "GET") return json({ error: "Only GET is supported." }, 405);
     if (u.pathname == "/") {
-      const r = await shared("G-XWBN", "407f2b", env, true), ok = answered(r);
+      const r = await shared("G-XWBN", env), main = r.tried[0].status, ok = main === 200;
       const names = r.tried.map(t => `${t.source}: ${t.status === 200 ? "working" : t.status}`).join(". ");
-      return new Response(page(ok ? "Your tracking server works" : "Running, but not getting positions", `${ok ? "Copy this page's address and send it to Claude to finish." : "Send this message to Claude."}</p><p>${names}.`), { headers: { ...head, "content-type": "text/html; charset=utf-8" } });
+      const [title, text] = ok ? ["Your tracking server works", "Windsock can now follow your plane."] : main == "no key yet" ? ["One step left", "Add the tracking key in Cloudflare, then refresh this page."] : main == "key refused" ? ["The key was refused", "Copy it again from FlyItalyADSB, save it in Cloudflare, then refresh this page."] : ["Running, but not getting positions", "Wait a minute and refresh. If it stays like this, send this page to Claude."];
+      return new Response(page(title, `${text}</p><p>${names}.`), { headers: { ...head, "content-type": "text/html; charset=utf-8" } });
     }
     const m = /^\/v2\/reg\/([A-Za-z0-9-]{2,10})$/.exec(u.pathname);
     if (!m) return json({ error: "Not found." }, 404);
-    const r = await shared(m[1].toUpperCase(), /^[0-9a-f]{6}$/i.exec(u.searchParams.get("hex") || "")?.[0].toLowerCase() || "", env);
+    const r = await shared(m[1].toUpperCase(), env);
     return json(r, answered(r) ? 200 : 502);
   },
 };
