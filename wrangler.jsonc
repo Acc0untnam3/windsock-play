@@ -1,9 +1,11 @@
 {
-  // The tracking server only. The app itself is served by GitHub Pages.
+  // The server only. The app itself is served by GitHub Pages.
   "name": "windsock-play",
   "main": "server/src/index.js",
   "compatibility_date": "2026-12-01",
   "workers_dev": true,
+  "durable_objects": { "bindings": [{ "name": "DESK", "class_name": "Desk" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Desk"] }],
   // Keep no request logs
   "observability": { "enabled": false }
 }

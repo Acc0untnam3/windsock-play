@@ -69,3 +69,4 @@ fieldset{border:0;padding:0;margin:0 0 16px}legend{font-size:14px;font-weight:54
 .triph>span:nth-child(3),.triph .path{grid-column:1/3;text-align:left}.triph .path{line-height:1.6;margin-top:2px}
 .belt{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-top:16px;padding:12px 16px;border-radius:14px;background:var(--soft)}.belt b{font-size:34px;line-height:1.1}.belt small{text-align:right;max-width:60%;font-size:14px;line-height:1.35}
 .fin{display:block;margin:12px auto -6px;padding:10px 12px;min-height:44px}
+#own{margin:14px 0 4px}#own summary{cursor:pointer;padding:12px 0;min-height:44px;font-weight:600}
