@@ -1,4 +1,4 @@
-const C = "windsock-app-13", T = "windsock-tiles", SHELL = ["./", "app.js?v=13", "style.css?v=13", "maplibre-gl.css", "maplibre-gl-csp.js", "maplibre-gl-csp-worker.js", "d3.min.js", "topojson.min.js", "airports.csv", "land.json", "icon-192.png", "geist.woff2"];
+const C = "windsock-app-14", T = "windsock-tiles", SHELL = ["./", "app.js?v=14", "style.css?v=14", "maplibre-gl.css", "maplibre-gl-csp.js", "maplibre-gl-csp-worker.js", "d3.min.js", "topojson.min.js", "airports.csv", "land.json", "icon-192.png", "geist.woff2"];
 for (let z = 0; z < 3; z++) for (let x = 0; x < 2 ** z; x++) for (let y = 0; y < 2 ** z; y++) SHELL.push(`tiles/${z}/${x}/${y}.jpg`);
 addEventListener("install", e => e.waitUntil(caches.open(C).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: "no-cache" })))).then(() => skipWaiting())));
 addEventListener("activate", e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x.startsWith("windsock-") && x != C && x != T).map(x => caches.delete(x)))).then(() => clients.claim())));
