@@ -1,4 +1,4 @@
-const C = "windsock-app-18", T = "windsock-tiles", SHELL = ["./", "app.js?v=18", "style.css?v=18", "maplibre-gl.css", "maplibre-gl-csp.js", "maplibre-gl-csp-worker.js", "d3.min.js", "topojson.min.js", "airports.csv", "land.json", "icon-192.png", "geist.woff2"];
+const C = "windsock-app-19", T = "windsock-tiles", SHELL = ["./", "app.js?v=19", "style.css?v=19", "maplibre-gl.css", "maplibre-gl-csp.js", "maplibre-gl-csp-worker.js", "d3.min.js", "topojson.min.js", "airports.csv", "land.json", "icon-192.png", "geist.woff2"];
 for (let z = 0; z < 3; z++) for (let x = 0; x < 2 ** z; x++) for (let y = 0; y < 2 ** z; y++) SHELL.push(`tiles/${z}/${x}/${y}.jpg`);
 addEventListener("install", e => e.waitUntil(caches.open(C).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: "no-cache" })))).then(() => skipWaiting())));
 addEventListener("activate", e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x.startsWith("windsock-") && x != C && x != T).map(x => caches.delete(x)))).then(() => clients.claim())));
@@ -16,4 +16,18 @@ addEventListener("fetch", e => {
   if (u.hostname == "tiles.maps.eox.at" || /^(upload|thumb)\.wikimedia\.org$/.test(u.hostname) && e.request.mode == "cors") return e.respondWith(tile(e.request));
   if (u.origin != location.origin || u.pathname.endsWith("/version.json")) return;
   e.respondWith(fetch(u.href, { cache: "no-cache" }).then(r => { if (r.ok) { const c = r.clone(); e.waitUntil(caches.open(C).then(x => x.put(e.request, c))); } return r; }).catch(() => caches.match(e.request, { ignoreSearch: true }).then(r => r || Response.error())));
+});
+// Alerts from your server
+addEventListener("push", e => {
+  let m = {}; try { m = e.data.json(); } catch {}
+  e.waitUntil(self.registration.showNotification(m.title || "Windsock", { body: m.body || "Something changed on your flight.", icon: "icon-192.png", badge: "icon-192.png", data: { k: m.k || "" } }));
+});
+addEventListener("notificationclick", e => {
+  e.notification.close();
+  const k = e.notification.data?.k;
+  e.waitUntil(clients.matchAll({ type: "window" }).then(async l => {
+    const c = l.find(x => new URL(x.url).pathname.endsWith("/live.html") == false);
+    if (!c) return clients.openWindow("./" + (k ? "?k=" + encodeURIComponent(k) : ""));
+    await c.focus(); if (k) c.postMessage({ k });
+  }));
 });

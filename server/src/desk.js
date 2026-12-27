@@ -1,20 +1,26 @@
-// Keeps the flight data key private to its owner's devices and inside its monthly allowance.
-// Stored: a fingerprint of each approved device and this month's count. No flights, trips or names.
-const SLOTS = 3, OPEN = 48 * 3600e3, PAIR = 10 * 60e3, MAX = 10, CAP = 390, GAP = 1200;
+// Looks after everything private to the owner's devices: the flight data key and its monthly allowance,
+// the flights to watch for alerts, shared links, and an encrypted backup it can't read.
+import { M, H, read, see, times, tell, plan } from "./flight.js";
+import { SITE, shared } from "./positions.js";
+import { encryptPush, newVapid, vapidHeader } from "./push.js";
+const SLOTS = 3, OPEN = 48 * H, PAIR = 10 * M, MAX = 10, CAP = 390, GAP = 1200, DAY = 24 * H, BIG = 1_500_000;
+// Paths it may ask for: what each costs, and how long an answer stays good for every device. A check made by hand asks for a newer one.
 const RULES = [
-  [/^\/flights\/number\/[A-Za-z0-9 ]{2,9}\/\d{4}-\d\d-\d\d$/, 2, "dateLocalRole=Departure&withLocation=true"],
-  [/^\/flights\/reg\/[A-Za-z0-9-]{2,10}\/\d{4}-\d\d-\d\d$/, 2, "dateLocalRole=Both"],
-  [/^\/aircrafts\/reg\/[A-Za-z0-9-]{2,10}$/, 1, ""],
-  [/^\/flights\/[A-Za-z0-9 ]{2,9}\/delays$/, 6, ""],
-  [/^\/airports\/iata\/[A-Z]{3}\/delays$/, 6, ""],
+  [/^\/flights\/number\/([A-Za-z0-9 ]{2,9})\/(\d{4}-\d\d-\d\d)$/, 2, "dateLocalRole=Departure&withLocation=true", 0, 2 * M],
+  [/^\/flights\/reg\/[A-Za-z0-9-]{2,10}\/\d{4}-\d\d-\d\d$/, 2, "dateLocalRole=Both", 60 * M, 12 * M],
+  [/^\/aircrafts\/reg\/[A-Za-z0-9-]{2,10}$/, 1, "", 60 * DAY, 60 * DAY],
+  [/^\/flights\/[A-Za-z0-9 ]{2,9}\/delays$/, 6, "", 20 * DAY, 20 * DAY],
+  [/^\/airports\/iata\/[A-Z]{3}\/delays$/, 6, "", 2 * H, H],
 ];
 const hash = async t => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(t)))].map(b => b.toString(16).padStart(2, "0")).join("");
 const month = () => new Date(Date.now()).toISOString().slice(0, 7), say = (o, status = 200) => Response.json(o, { status });
 
 export class Desk {
   constructor(state, env) { this.store = state.storage; this.env = env; this.line = Promise.resolve(); this.last = 0; }
+  queue(work) { const job = this.line.then(work); this.line = job.catch(() => {}); return job; }
   // One request at a time: the data service allows one a second, and counts must not race
-  fetch(req) { const job = this.line.then(() => this.handle(req)); this.line = job.catch(() => {}); return job; }
+  fetch(req) { const m = /^\/s\/([0-9a-f]{32})$/.exec(new URL(req.url).pathname); return m ? this.view(m[1]) : this.queue(() => this.handle(req)); }
+  alarm() { return this.queue(() => this.tick()); }
 
   async load() {
     const key = this.env.FLIGHT_KEY?.trim(), s = (await this.store.get("s")) || {};
@@ -31,7 +37,9 @@ export class Desk {
     if (!key) return say({ code: "nokey" }, 503);
     const token = req.headers.get("x-windsock-device") || "";
     if (!/^[0-9a-f]{64}$/.test(token)) return say({ code: "locked" }, 403);
-    const id = await hash(token), n = Object.keys(s.devices).length, now = Date.now();
+    const id = await hash(token);
+    if (u.pathname === "/recover") return this.recover(req, s, id);
+    const n = Object.keys(s.devices).length, now = Date.now();
     if (!s.devices[id]) {
       const early = n < SLOTS && now - s.from < OPEN, invited = now < s.open;
       if (n >= MAX || !early && !invited) return say({ code: "locked" }, 403);
@@ -46,9 +54,24 @@ export class Desk {
       s.open = now + PAIR; await this.store.put("s", s);
       return say(about());
     }
-    const path = decodeURIComponent(u.pathname.replace(/^\/fd/, "")), rule = RULES.find(([r]) => r.test(path));
-    if (!u.pathname.startsWith("/fd/") || !rule || req.method !== "GET") return say({ code: "input" }, 404);
-    const [, cost, query] = rule;
+    const p = u.pathname, body = async max => { const t = await req.text(); if (t.length > max) throw 0; return JSON.parse(t); };
+    try {
+      if (p === "/push") return await this.push(req, s, id, req.method === "POST" ? await body(4000) : null);
+      if (p === "/watch" && req.method === "POST") return await this.watch(s, id, await body(60_000));
+      if (p === "/share" && req.method === "POST") return await this.share(await body(200));
+      if (p === "/vault") return await this.vault(req, u, req.method === "PUT" ? await body(BIG) : null);
+    } catch { return say({ code: "input" }, 400); }
+    if (!p.startsWith("/fd/") || req.method !== "GET") return say({ code: "input" }, 404);
+    return this.ask(key, s, decodeURIComponent(p.slice(3)), req.headers.get("x-windsock-fresh") === "1");
+  }
+
+  // ---- flight data: one answer shared by every device
+  async ask(key, s, path, fresh, must) {
+    const rule = RULES.find(([r]) => r.test(path));
+    if (!rule) return say({ code: "input" }, 404);
+    const [re, cost, query, keep, keepFresh] = rule, now = Date.now(), had = await this.store.get("c:" + path), head = { "content-type": "application/json" };
+    const good = fresh ? keepFresh : keep || await this.keepFor(re.exec(path), now), give = c => new Response(c.t, { headers: { ...head, "x-windsock-left": String(Math.max(0, CAP - s.units)), "x-windsock-age": String(Date.now() - c.at) } });
+    if (had && !must && now - had.at < good) return give(had);
     if (s.units + cost > CAP) return say({ code: "quota" }, 429);
     await new Promise(r => setTimeout(r, Math.max(0, GAP - (Date.now() - this.last))));
     this.last = Date.now();
@@ -64,9 +87,144 @@ export class Desk {
     // The service's own count wins if it says less is left, for example after using the key somewhere else
     for (const [k, v] of r.headers) if (/^x-ratelimit-.*unit.*-remaining$/i.test(k) && v !== "" && +v >= 0) s.units = Math.max(s.units, CAP - +v);
     await this.store.put("s", s);
-    const head = { "content-type": "application/json", "x-windsock-left": String(Math.max(0, CAP - s.units)) };
-    if (r.status === 204 || r.status === 404) { await r.body?.cancel(); return new Response("null", { headers: head }); }
-    if (!r.ok) { await r.body?.cancel(); return say({ code: "down", n: r.status }, 502); }
-    return new Response(r.body, { headers: head });
+    const none = r.status === 204 || r.status === 404;
+    if (none || !r.ok) { await r.body?.cancel(); if (!none) return say({ code: "down", n: r.status }, 502); }
+    const c = { at: Date.now(), t: none ? "null" : await r.text() };
+    if (c.t.length < BIG) await this.store.put("c:" + path, c);
+    if (!keep) await this.learn(re.exec(path), c.t);
+    return give(c);
+  }
+  // How old an automatic check may be: short around departure and landing, hours when nothing is due
+  async keepFor([, num, day], now) {
+    const l = Object.values(await this.flights()).filter(w => w.num === num.toUpperCase() && w.day === day);
+    if (!l.length) return 10 * M;
+    return Math.min(...l.map(w => { const v = times(w, now); return w.s.on ? (w.s.belt ? 12 * H : 9 * M) : v.d - now > 6 * H ? 3 * H : v.d - now > 3 * H ? H : 25 * M; }));
+  }
+  // An answer one device asked for also updates the flights being watched
+  async learn([, num, day], text) {
+    const all = await this.flights(), hit = Object.values(all).filter(w => w.num === num.toUpperCase() && w.day === day);
+    if (!hit.length) return;
+    for (const w of hit) read(w, JSON.parse(text), Date.now());
+    await this.store.put("w", all); await this.wake(Date.now() + 1000);
+  }
+
+  // ---- watching flights
+  async flights() { return (await this.store.get("w")) || {}; }
+  async wake(at) { const now = await this.store.getAlarm(); if (now == null || at < now) await this.store.setAlarm(at); }
+  async watch(s, id, b) {
+    const n = v => typeof v === "number" && isFinite(v) ? v : NaN, place = q => { const o = { lat: n(q?.lat), lon: n(q?.lon), tz: String(q?.tz).slice(0, 40), city: String(q?.city || "").slice(0, 60) }; new Intl.DateTimeFormat("en-GB", { timeZone: o.tz }); if (isNaN(o.lat + o.lon)) throw 0; return o; };
+    const all = await this.flights(), keep = new Set(), subs = (await this.store.get("subs")) || {}, shares = Object.values((await this.store.get("shares")) || {}).map(x => x.k);
+    for (const f of (Array.isArray(b?.flights) ? b.flights : []).slice(0, 60)) {
+      if (!/^[A-Z0-9]{3,8}$/.test(f?.num) || !/^\d{4}-\d\d-\d\d$/.test(f.day) || !/^[A-Z]{3}$/.test(f.from) || !/^[A-Z]{3}$/.test(f.to) || !(n(f.sa) > n(f.sd))) continue;
+      const k = [f.num, f.day, f.from].join("|"), w = all[k] || { by: [], s: {}, told: {}, n: 0 };
+      Object.assign(w, { k, num: f.num, day: f.day, from: f.from, to: f.to, sd: f.sd, sa: f.sa, a: place(f.a), b: place(f.b), big: !!f.big,
+        leave: f.leave && n(f.leave.travel) >= 0 && n(f.leave.early) > 0 ? { travel: Math.min(600, f.leave.travel), early: Math.min(600, f.leave.early) } : null,
+        conn: typeof f.conn?.k === "string" && n(f.conn.need) > 0 ? { k: f.conn.k.slice(0, 30), need: Math.min(400, f.conn.need) } : null });
+      if (!w.s.reg && /^[A-Z0-9-]{3,10}$/.test(f.reg)) w.s.reg = f.reg;
+      if (!w.by.includes(id)) w.by.push(id);
+      all[k] = w; keep.add(k);
+    }
+    for (const k in all) { const w = all[k]; if (!keep.has(k)) w.by = w.by.filter(x => x !== id); if (!w.by.length && !shares.includes(k)) delete all[k]; }
+    await this.store.put("w", all); await this.wake(Date.now() + 2000);
+    return say({ watching: keep.size, alerts: !!subs[id] });
+  }
+  async tick() {
+    const { key, s } = await this.load(), all = await this.flights(), subs = (await this.store.get("subs")) || {}, shares = (await this.store.get("shares")) || {}, now = Date.now();
+    let next = now + 20 * DAY;
+    const live = Object.values(all), wanted = w => w.by.some(d => subs[d] && s.devices?.[d]) || Object.values(shares).some(x => x.k === w.k);
+    const share = live.filter(w => wanted(w) && !w.s.on && new Date(w.sd).toISOString().slice(0, 7) === month()).length;
+    for (const w of live) {
+      if (!wanted(w)) continue;
+      let p = plan(w, now, CAP - (s.units || 0), share);
+      if (p.over) { if (now > times(w, now).e + 6 * H) { for (const t in shares) if (shares[t].k === w.k) delete shares[t]; delete all[w.k]; } else next = Math.min(next, times(w, now).e + 6 * H + M); if (all[w.k]) await this.alert(w, all, subs, s, now); continue; }
+      if (p.track && w.s.reg) await this.look(w);
+      if (key && (p.paid || (p = plan(w, now, CAP - s.units, share)).paid)) {
+        w.n++;
+        const r = await this.ask(key, s, `/flights/number/${w.num}/${w.day}`, true, true);
+        if (r.ok) read(w, JSON.parse(await r.text()), Date.now()); else w.s.checked = now; // try again at the next moment that matters
+      }
+      await this.alert(w, all, subs, s, Date.now());
+      p = plan(w, Date.now(), CAP - (s.units || 0), share); next = Math.min(next, p.over ? now + 10 * M : p.next);
+    }
+    if (now - (s.swept || 0) > DAY) { // yesterday's answers aren't needed again
+      for (const [k, c] of await this.store.list({ prefix: "c:" })) if (now - c.at > (/^c:\/(aircrafts|flights\/[^/]+\/delays)/.test(k) ? 60 : 3) * DAY) await this.store.delete(k);
+      s.swept = now; await this.store.put("s", s);
+    }
+    await this.store.put("w", all); await this.store.put("shares", shares); await this.store.put("subs", subs);
+    if (live.some(wanted)) await this.store.setAlarm(Math.max(Date.now() + 30_000, next));
+  }
+  async look(w) {
+    const r = await shared(w.s.reg, this.env).catch(() => null), a = r?.ac?.[0], now = Date.now();
+    w.s.looked = now;
+    if (a) see(w, { lat: a.lat, lon: a.lon, ground: a.alt_baro === "ground", alt: a.alt_baro === "ground" ? 0 : +a.alt_baro || 0, speed: a.gs == null ? null : +a.gs, track: +a.track || 0, at: now - (+a.seen_pos || +a.seen || 0) * 1000 }, now);
+  }
+
+  // ---- notifications
+  async alert(w, all, subs, s, now) {
+    const l = tell(w, now, w.conn && all[w.conn.k]);
+    if (l.length) await this.send(w.by.filter(d => s.devices?.[d]), subs, { title: `${w.num} to ${w.b.city || w.to}`, body: l.join(" "), k: w.k });
+  }
+  async vapid() { let v = await this.store.get("vapid"); if (!v) await this.store.put("vapid", v = await newVapid()); return v; }
+  async send(ids, subs, msg) {
+    const v = await this.vapid();
+    for (const d of ids) if (subs[d]) try {
+      const r = await fetch(subs[d].endpoint, { method: "POST", headers: { authorization: await vapidHeader(subs[d].endpoint, v, SITE), "content-encoding": "aes128gcm", "content-type": "application/octet-stream", ttl: "7200", urgency: "high" }, body: await encryptPush(subs[d], JSON.stringify(msg)), signal: AbortSignal.timeout(8000) });
+      await r.body?.cancel(); if (r.status === 404 || r.status === 410) delete subs[d];
+    } catch {}
+  }
+  async push(req, s, id, b) {
+    const v = await this.vapid(), subs = (await this.store.get("subs")) || {};
+    if (!b) return say({ key: v.pub, on: !!subs[id] });
+    if (b.off) delete subs[id];
+    else {
+      // Only the browsers' own notification services
+      const e = new URL(b.sub?.endpoint);
+      if (e.protocol !== "https:" || !/(^|\.)(push\.apple\.com|fcm\.googleapis\.com|push\.services\.mozilla\.com|notify\.windows\.com)$/.test(e.hostname) || !/^[\w-]{80,100}$/.test(b.sub.keys?.p256dh) || !/^[\w-]{20,30}$/.test(b.sub.keys?.auth)) throw 0;
+      const first = !subs[id];
+      subs[id] = { endpoint: e.href, keys: { p256dh: b.sub.keys.p256dh, auth: b.sub.keys.auth } };
+      if (first || b.test) await this.send([id], subs, { title: "Windsock alerts are on", body: "You'll hear about delays, gates, take-off, landing and your bags." });
+    }
+    await this.store.put("subs", subs); await this.wake(Date.now() + 2000);
+    return say({ key: v.pub, on: !!subs[id] });
+  }
+
+  // ---- shared links: anyone with the link sees one flight, until 3 hours after it lands
+  async share(b) {
+    const all = await this.flights(), shares = (await this.store.get("shares")) || {}, k = String(b?.k), had = Object.keys(shares).find(t => shares[t].k === k);
+    if (b.off) { if (had) delete shares[had]; if (all[k] && !all[k].by.length) delete all[k]; await this.store.put("shares", shares); await this.store.put("w", all); return say({ off: true }); }
+    if (!all[k]) return say({ code: "gone" }, 404);
+    const t = had || [...crypto.getRandomValues(new Uint8Array(16))].map(x => x.toString(16).padStart(2, "0")).join("");
+    shares[t] ||= { k, at: Date.now() };
+    await this.store.put("shares", shares); await this.wake(Date.now() + 1000);
+    return say({ t });
+  }
+  async view(t) {
+    const x = ((await this.store.get("shares")) || {})[t], w = x && (await this.flights())[x.k], now = Date.now();
+    if (!w || w.s.on && now > w.s.on + 3 * H || now > w.sa + 18 * H) return say({ code: "gone" }, 404);
+    if (w.s.reg && w.s.off && !w.s.on && now - (w.s.looked || 0) > 2 * M && now - (this.viewed || 0) > 20_000) { this.viewed = now; await this.wake(now); }
+    const v = times(w, now), s = w.s, p = s.pos && now - s.pos.at < 30 * M && v.phase !== "before" && v.phase !== "waiting" ? { lat: s.pos.lat, lon: s.pos.lon, track: s.pos.track, at: s.pos.at } : null;
+    const place = (c, q) => ({ code: c, city: q.city, tz: q.tz, lat: q.lat, lon: q.lon });
+    return say({ num: w.num, air: s.air, from: place(w.from, w.a), to: place(w.to, w.b), sd: w.sd, sa: w.sa, d: v.d, e: v.e, phase: v.phase, guess: v.guess, off: s.off, on: s.on, at: s.at, belt: s.belt, pos: p, seen: Math.max(s.checked || 0, s.pos?.at || 0), now });
+  }
+
+  // ---- backup: encrypted on the device, so this only ever holds unreadable text
+  async vault(req, u, b) {
+    const v = await this.store.get("vault");
+    if (b) {
+      if (!/^[\w+/=]+$/.test(b.data) || !/^[0-9a-f]{64}$/.test(b.proof)) throw 0;
+      if (!b.fresh && (v?.v || 0) !== b.base) return say({ code: "stale", v: v?.v || 0 }, 409);
+      const n = { v: (v?.v || 0) + 1, data: b.data, proof: await hash(b.proof), at: Date.now() };
+      await this.store.put("vault", n); return say({ v: n.v });
+    }
+    if (!v) return say({ v: 0 });
+    return say(+u.searchParams.get("v") === v.v ? { v: v.v, same: true } : { v: v.v, data: v.data, at: v.at });
+  }
+  // The recovery code proves a device belongs to the owner, so a lost phone can't lock them out
+  async recover(req, s, id) {
+    const b = req.method === "POST" ? await req.json().catch(() => ({})) : {}, v = await this.store.get("vault"), now = Date.now(), t = this.tries && now - this.tries.at < H ? this.tries : (this.tries = { at: now, n: 0 });
+    if (++t.n > 20) return say({ code: "busy" }, 429);
+    if (!v || !/^[0-9a-f]{64}$/.test(b.proof) || await hash(b.proof) !== v.proof) return say({ code: "code" }, 403);
+    if (!s.devices[id]) { const ids = Object.keys(s.devices).sort((x, y) => s.devices[x] - s.devices[y]); if (ids.length >= MAX) delete s.devices[ids[0]]; s.devices[id] = now; await this.store.put("s", s); }
+    return say({ ok: true });
   }
 }

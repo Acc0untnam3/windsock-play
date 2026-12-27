@@ -70,3 +70,6 @@ fieldset{border:0;padding:0;margin:0 0 16px}legend{font-size:14px;font-weight:54
 .belt{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-top:16px;padding:12px 16px;border-radius:14px;background:var(--soft)}.belt b{font-size:34px;line-height:1.1}.belt small{text-align:right;max-width:60%;font-size:14px;line-height:1.35}
 .fin{display:block;margin:12px auto -6px;padding:10px 12px;min-height:44px}
 #own{margin:14px 0 4px}#own summary{cursor:pointer;padding:12px 0;min-height:44px;font-weight:600}
+.when{font-size:22px;letter-spacing:-.02em}#vtext{display:block;font:600 19px/1.5 ui-monospace,Menlo,monospace;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin:6px 0 10px;overflow-wrap:anywhere;user-select:all;-webkit-user-select:all}#vshow,#vask{margin:0 0 18px}#setform h2{margin-top:26px}#setform h2:first-child{margin-top:0}
+#yrimg{display:block;width:auto;max-width:100%;max-height:56vh;margin:14px auto;border-radius:14px}#yrimg:not([src]){display:none}.acts.col{flex-direction:column;align-items:stretch}.acts.col button{width:100%}.acts.year{margin:0 0 14px}#shmsg{margin:10px 0 16px}
+.shead{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px}#setform .shead h2{margin:0}#lvform label{margin-top:14px}#vshow button{margin-top:12px}
