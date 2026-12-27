@@ -3,7 +3,7 @@ import { SITE, shared } from "./positions.js";
 export { Desk };
 
 // Windsock server. Passes on a plane's public live position so the web app can read it, and looks after
-// flight details, alerts, shared links and the encrypted backup for the owner's own devices, see desk.js.
+// flight details, alerts, shared links and encrypted backups for the owner and their guests, see desk.js.
 const answered = r => r.tried.some(t => t.status === 200);
 const page = (title, text) => `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><body style="font:18px/1.5 system-ui;max-width:32em;margin:15vh auto;padding:0 24px;color:#0b1c2c;background:#fff"><h1 style="font-size:28px;line-height:1.2">${title}</h1><p>${text}</p></body></html>`;
 
@@ -15,7 +15,7 @@ export default {
     if (origin && origin != SITE) return json({ error: "This server only works with Windsock." }, 403);
     if (req.method == "OPTIONS") return new Response(null, { status: 204, headers: { ...head, "access-control-allow-methods": "GET, POST, PUT", "access-control-allow-headers": "x-windsock-device, x-windsock-fresh, content-type", "access-control-max-age": "86400" } });
     const desk = env.DESK?.get(env.DESK.idFromName("owner"));
-    if (desk && /^\/(link|allow|push|watch|share|vault|recover|s\/[0-9a-f]{32}|fd\/.+)$/.test(u.pathname)) {
+    if (desk && /^\/(link|guests|push|watch|share|vault|recover|s\/[0-9a-f]{32}|fd\/.+)$/.test(u.pathname)) {
       const r = await desk.fetch(req), out = new Response(r.body, r);
       for (const [k, v] of Object.entries(head)) out.headers.set(k, v);
       out.headers.set("access-control-expose-headers", "x-windsock-left, x-windsock-age");
@@ -26,7 +26,7 @@ export default {
       const r = await shared("G-XWBN", env), main = r.tried[0].status, ok = main === 200;
       const names = r.tried.map(t => `${t.source}: ${t.status === 200 ? "working" : t.status}`).join(". ");
       const d = desk ? await (await desk.fetch("https://desk/status")).json() : {};
-      const flights = d.key ? `Flight data key: saved. ${d.devices} ${d.devices == 1 ? "device" : "devices"} connected` : "Flight data key: not added yet";
+      const flights = d.key ? `Flight data key: saved. ${d.devices} of your devices connected, and ${d.guests} ${d.guests == 1 ? "guest" : "guests"}` : "Flight data key: not added yet";
       const [title, text] = main == "no key yet" ? ["One step left", "Add TRACKING_KEY in Cloudflare, then refresh this page."] : main == "key refused" ? ["The tracking key was refused", "Copy it again from FlyItalyADSB, save it in Cloudflare, then refresh this page."] : !ok ? ["Running, but not getting positions", "Wait a minute and refresh. If it stays like this, send this page to Claude."] : !d.key ? ["Tracking works. One key to go", "Add FLIGHT_KEY in Cloudflare, then refresh this page."] : ["Your server works", "Live tracking and flight details are both set up."];
       return new Response(page(title, `${text}</p><p>${names}. ${flights}.`), { headers: { ...head, "content-type": "text/html; charset=utf-8" } });
     }

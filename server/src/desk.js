@@ -1,9 +1,14 @@
-// Looks after everything private to the owner's devices: the flight data key and its monthly allowance,
-// the flights to watch for alerts, shared links, and an encrypted backup it can't read.
+// Looks after the flight data key and its monthly allowance, the flights to watch for alerts, shared links,
+// and encrypted backups it can't read. Everyone who opens Windsock is connected as a guest, with a space of
+// their own (`who`). The owner's space is "o". Guests share a capped part of the allowance.
 import { M, H, read, see, times, tell, plan } from "./flight.js";
 import { SITE, shared } from "./positions.js";
 import { encryptPush, newVapid, vapidHeader } from "./push.js";
-const SLOTS = 3, OPEN = 48 * H, PAIR = 10 * M, MAX = 10, CAP = 390, GAP = 1200, DAY = 24 * H, BIG = 1_500_000;
+const MAX = 10, GUESTS = 40, CAP = 390, POOL = 150, EACH = 100, SPARE = 30, GAP = 1200, DAY = 24 * H, BIG = 1_500_000, SMALL = 500_000;
+const OWNER = "o", keyFor = (who, k) => who === OWNER ? k : `${k}@${who}`, vaultFor = who => who === OWNER ? "vault" : `vault:${who}`;
+const guestsUsed = s => Object.values(s.use || {}).reduce((a, b) => a + b, 0), total = s => Math.max(0, CAP - (s.units || 0));
+// Units left for one person. The owner can use everything; guests stop well before the owner runs out
+const leftFor = (s, who) => who === OWNER ? total(s) : Math.max(0, Math.min(EACH - (s.use?.[who] || 0), POOL - guestsUsed(s), total(s) - SPARE));
 // Paths it may ask for: what each costs, and how long an answer stays good for every device. A check made by hand asks for a newer one.
 const RULES = [
   [/^\/flights\/number\/([A-Za-z0-9 ]{2,9})\/(\d{4}-\d\d-\d\d)$/, 2, "dateLocalRole=Departure&withLocation=true", 0, 2 * M],
@@ -25,54 +30,67 @@ export class Desk {
   async load() {
     const key = this.env.FLIGHT_KEY?.trim(), s = (await this.store.get("s")) || {};
     if (!key) return { key: null, s };
-    const gen = await hash(key + "|" + (this.env.DEVICES_RESET || ""));
-    if (s.gen !== gen) Object.assign(s, { gen, from: Date.now(), open: 0, devices: {}, month: month(), units: 0 }); // a new key starts afresh
-    if (s.month !== month()) Object.assign(s, { month: month(), units: 0 });
+    const reset = this.env.DEVICES_RESET || "", kh = await hash(key);
+    if (!s.v2) { // before guests, every device was the owner's
+      const same = s.gen === await hash(key + "|" + reset), v = await this.store.get("vault");
+      s.devices = same ? Object.fromEntries(Object.entries(s.devices).map(([d, at]) => [d, { at, seen: Date.now(), who: OWNER }])) : {};
+      Object.assign(s, { v2: 1, reset, kh, use: {}, vaults: v ? { [OWNER]: { proof: v.proof, at: v.at } } : {}, month: s.month || month(), units: same ? s.units : 0 });
+      delete s.gen; delete s.from; delete s.open;
+    }
+    if (s.reset !== reset) Object.assign(s, { reset, devices: {} }); // the next device to connect is the owner's
+    if (s.kh !== kh) Object.assign(s, { kh, units: 0, use: {} });
+    if (s.month !== month()) Object.assign(s, { month: month(), units: 0, use: {} });
     return { key, s };
   }
 
   async handle(req) {
     const u = new URL(req.url), { key, s } = await this.load();
-    if (u.pathname === "/status") return say({ key: !!key, devices: Object.keys(s.devices || {}).length });
+    const list = Object.values(s.devices || {}), people = () => new Set(Object.values(s.devices).filter(d => d.who !== OWNER).map(d => d.who)).size;
+    if (u.pathname === "/status") return say({ key: !!key, devices: list.filter(d => d.who === OWNER).length, guests: key ? people() : 0 });
     if (!key) return say({ code: "nokey" }, 503);
     const token = req.headers.get("x-windsock-device") || "";
     if (!/^[0-9a-f]{64}$/.test(token)) return say({ code: "locked" }, 403);
-    const id = await hash(token);
+    const id = await hash(token), now = Date.now();
     if (u.pathname === "/recover") return this.recover(req, s, id);
-    const n = Object.keys(s.devices).length, now = Date.now();
-    if (!s.devices[id]) {
-      const early = n < SLOTS && now - s.from < OPEN, invited = now < s.open;
-      if (n >= MAX || !early && !invited) return say({ code: "locked" }, 403);
-      s.devices[id] = now;
-      if (!early) s.open = 0; // an invitation lets in one device
+    let me = s.devices[id];
+    if (!me) {
+      const first = !list.some(d => d.who === OWNER);
+      if (!first && (s.closed || !this.room(s, now))) return say({ code: "guests" }, 403);
+      me = s.devices[id] = { at: now, seen: now, who: first ? OWNER : id.slice(0, 16) };
       await this.store.put("s", s);
-    }
-    const about = () => ({ left: Math.max(0, CAP - s.units), cap: CAP, devices: Object.keys(s.devices).length, open: Math.max(0, s.open - Date.now()) });
+    } else if (now - me.seen > DAY) { me.seen = now; await this.store.put("s", s); }
+    const who = me.who, owner = who === OWNER;
+    if (!owner && s.closed) return say({ code: "guests" }, 403);
+    const about = () => ({ left: leftFor(s, who), cap: owner ? CAP : EACH, owner, devices: Object.values(s.devices).filter(d => d.who === who).length, ...owner ? { guests: people(), guestUnits: guestsUsed(s), guestCap: POOL, closed: !!s.closed } : {} });
     if (u.pathname === "/link") return say(about());
-    if (u.pathname === "/allow") {
-      if (req.method !== "POST") return say({ code: "input" }, 405);
-      s.open = now + PAIR; await this.store.put("s", s);
-      return say(about());
-    }
     const p = u.pathname, body = async max => { const t = await req.text(); if (t.length > max) throw 0; return JSON.parse(t); };
     try {
       if (p === "/push") return await this.push(req, s, id, req.method === "POST" ? await body(4000) : null);
-      if (p === "/watch" && req.method === "POST") return await this.watch(s, id, await body(60_000));
-      if (p === "/share" && req.method === "POST") return await this.share(await body(200));
-      if (p === "/vault") return await this.vault(req, u, req.method === "PUT" ? await body(BIG) : null);
+      if (p === "/guests" && req.method === "POST" && owner) { s.closed = (await body(100)).off ? 1 : 0; await this.store.put("s", s); await this.wake(now + 1000); return say(about()); }
+      if (p === "/watch" && req.method === "POST") return await this.watch(s, id, who, await body(60_000));
+      if (p === "/share" && req.method === "POST") return await this.share(id, who, await body(200));
+      if (p === "/vault") return await this.vault(s, who, req, u, req.method === "PUT" ? await body(owner ? BIG : SMALL) : null);
     } catch { return say({ code: "input" }, 400); }
     if (!p.startsWith("/fd/") || req.method !== "GET") return say({ code: "input" }, 404);
-    return this.ask(key, s, decodeURIComponent(p.slice(3)), req.headers.get("x-windsock-fresh") === "1");
+    return this.ask(key, s, decodeURIComponent(p.slice(3)), req.headers.get("x-windsock-fresh") === "1", false, who);
+  }
+  // Space for one more guest, letting go of the one away longest who has nothing saved here
+  room(s, now) {
+    const g = Object.entries(s.devices).filter(([, d]) => d.who !== OWNER);
+    if (g.length < GUESTS) return true;
+    const old = g.filter(([, d]) => now - d.seen > DAY && !s.vaults[d.who]).sort((x, y) => x[1].seen - y[1].seen)[0];
+    if (old) delete s.devices[old[0]];
+    return !!old;
   }
 
   // ---- flight data: one answer shared by every device
-  async ask(key, s, path, fresh, must) {
+  async ask(key, s, path, fresh, must, who = OWNER) {
     const rule = RULES.find(([r]) => r.test(path));
     if (!rule) return say({ code: "input" }, 404);
     const [re, cost, query, keep, keepFresh] = rule, now = Date.now(), had = await this.store.get("c:" + path), head = { "content-type": "application/json" };
-    const good = fresh ? keepFresh : keep || await this.keepFor(re.exec(path), now), give = c => new Response(c.t, { headers: { ...head, "x-windsock-left": String(Math.max(0, CAP - s.units)), "x-windsock-age": String(Date.now() - c.at) } });
+    const good = fresh ? keepFresh : keep || await this.keepFor(re.exec(path), now), give = c => new Response(c.t, { headers: { ...head, "x-windsock-left": String(leftFor(s, who)), "x-windsock-age": String(Date.now() - c.at) } });
     if (had && !must && now - had.at < good) return give(had);
-    if (s.units + cost > CAP) return say({ code: "quota" }, 429);
+    if (cost > leftFor(s, who)) return say({ code: "quota" }, 429);
     await new Promise(r => setTimeout(r, Math.max(0, GAP - (Date.now() - this.last))));
     this.last = Date.now();
     let r;
@@ -83,7 +101,7 @@ export class Desk {
       return say({ code: /not subscribed/i.test(m) ? "nosub" : "key", m }, 403);
     }
     if (r.status === 429) { await r.body?.cancel(); return say({ code: "busy" }, 429); }
-    s.units += cost;
+    s.units += cost; if (who !== OWNER) s.use[who] = (s.use[who] || 0) + cost;
     // The service's own count wins if it says less is left, for example after using the key somewhere else
     for (const [k, v] of r.headers) if (/^x-ratelimit-.*unit.*-remaining$/i.test(k) && v !== "" && +v >= 0) s.units = Math.max(s.units, CAP - +v);
     await this.store.put("s", s);
@@ -111,13 +129,13 @@ export class Desk {
   // ---- watching flights
   async flights() { return (await this.store.get("w")) || {}; }
   async wake(at) { const now = await this.store.getAlarm(); if (now == null || at < now) await this.store.setAlarm(at); }
-  async watch(s, id, b) {
+  async watch(s, id, who, b) {
     const n = v => typeof v === "number" && isFinite(v) ? v : NaN, place = q => { const o = { lat: n(q?.lat), lon: n(q?.lon), tz: String(q?.tz).slice(0, 40), city: String(q?.city || "").slice(0, 60) }; new Intl.DateTimeFormat("en-GB", { timeZone: o.tz }); if (isNaN(o.lat + o.lon)) throw 0; return o; };
     const all = await this.flights(), keep = new Set(), subs = (await this.store.get("subs")) || {}, shares = Object.values((await this.store.get("shares")) || {}).map(x => x.k);
-    for (const f of (Array.isArray(b?.flights) ? b.flights : []).slice(0, 60)) {
+    for (const f of (Array.isArray(b?.flights) ? b.flights : []).slice(0, who === OWNER ? 60 : 30)) {
       if (!/^[A-Z0-9]{3,8}$/.test(f?.num) || !/^\d{4}-\d\d-\d\d$/.test(f.day) || !/^[A-Z]{3}$/.test(f.from) || !/^[A-Z]{3}$/.test(f.to) || !(n(f.sa) > n(f.sd))) continue;
-      const k = [f.num, f.day, f.from].join("|"), w = all[k] || { by: [], s: {}, told: {}, n: 0 };
-      Object.assign(w, { k, num: f.num, day: f.day, from: f.from, to: f.to, sd: f.sd, sa: f.sa, a: place(f.a), b: place(f.b), big: !!f.big,
+      const raw = [f.num, f.day, f.from].join("|"), k = keyFor(who, raw), w = all[k] || { by: [], s: {}, told: {}, n: 0 };
+      Object.assign(w, { k: raw, who, num: f.num, day: f.day, from: f.from, to: f.to, sd: f.sd, sa: f.sa, a: place(f.a), b: place(f.b), big: !!f.big,
         leave: f.leave && n(f.leave.travel) >= 0 && n(f.leave.early) > 0 ? { travel: Math.min(600, f.leave.travel), early: Math.min(600, f.leave.early) } : null,
         conn: typeof f.conn?.k === "string" && n(f.conn.need) > 0 ? { k: f.conn.k.slice(0, 30), need: Math.min(400, f.conn.need) } : null });
       if (!w.s.reg && /^[A-Z0-9-]{3,10}$/.test(f.reg)) w.s.reg = f.reg;
@@ -131,23 +149,27 @@ export class Desk {
   async tick() {
     const { key, s } = await this.load(), all = await this.flights(), subs = (await this.store.get("subs")) || {}, shares = (await this.store.get("shares")) || {}, now = Date.now();
     let next = now + 20 * DAY;
-    const live = Object.values(all), wanted = w => w.by.some(d => subs[d] && s.devices?.[d]) || Object.values(shares).some(x => x.k === w.k);
-    const share = live.filter(w => wanted(w) && !w.s.on && new Date(w.sd).toISOString().slice(0, 7) === month()).length;
+    const id = w => keyFor(w.who || OWNER, w.k), live = Object.values(all).sort((x, y) => ((x.who || OWNER) !== OWNER) - ((y.who || OWNER) !== OWNER)); // the owner's checks also answer for guests on the same flight
+    const wanted = w => !(s.closed && (w.who || OWNER) !== OWNER) && (w.by.some(d => subs[d] && s.devices?.[d]) || Object.values(shares).some(x => x.k === id(w)));
+    const share = o => live.filter(w => (w.who || OWNER) === o && wanted(w) && !w.s.on && new Date(w.sd).toISOString().slice(0, 7) === month()).length;
     for (const w of live) {
       if (!wanted(w)) continue;
-      let p = plan(w, now, CAP - (s.units || 0), share);
-      if (p.over) { if (now > times(w, now).e + 6 * H) { for (const t in shares) if (shares[t].k === w.k) delete shares[t]; delete all[w.k]; } else next = Math.min(next, times(w, now).e + 6 * H + M); if (all[w.k]) await this.alert(w, all, subs, s, now); continue; }
+      const who = w.who || OWNER;
+      let p = plan(w, now, leftFor(s, who), share(who));
+      if (p.over) { if (now > times(w, now).e + 6 * H) { for (const t in shares) if (shares[t].k === id(w)) delete shares[t]; delete all[id(w)]; } else next = Math.min(next, times(w, now).e + 6 * H + M); if (all[id(w)]) await this.alert(w, all, subs, s, now); continue; }
       if (p.track && w.s.reg) await this.look(w);
-      if (key && (p.paid || (p = plan(w, now, CAP - s.units, share)).paid)) {
+      if (key && (p.paid || (p = plan(w, now, leftFor(s, who), share(who))).paid)) {
         w.n++;
-        const r = await this.ask(key, s, `/flights/number/${w.num}/${w.day}`, true, true);
-        if (r.ok) read(w, JSON.parse(await r.text()), Date.now()); else w.s.checked = now; // try again at the next moment that matters
+        const r = await this.ask(key, s, `/flights/number/${w.num}/${w.day}`, true, true, who);
+        if (r.ok) { const t = await r.text(); for (const x of live) if (x.num === w.num && x.day === w.day) read(x, JSON.parse(t), Date.now()); } else w.s.checked = now; // try again at the next moment that matters
       }
       await this.alert(w, all, subs, s, Date.now());
-      p = plan(w, Date.now(), CAP - (s.units || 0), share); next = Math.min(next, p.over ? now + 10 * M : p.next);
+      p = plan(w, Date.now(), leftFor(s, who), share(who)); next = Math.min(next, p.over ? now + 10 * M : p.next);
     }
     if (now - (s.swept || 0) > DAY) { // yesterday's answers aren't needed again
       for (const [k, c] of await this.store.list({ prefix: "c:" })) if (now - c.at > (/^c:\/(aircrafts|flights\/[^/]+\/delays)/.test(k) ? 60 : 3) * DAY) await this.store.delete(k);
+      for (const [d, x] of Object.entries(s.devices || {})) if (x.who !== OWNER && now - x.seen > (s.vaults[x.who] ? 180 : 45) * DAY) delete s.devices[d];
+      for (const o of Object.keys(s.vaults || {})) if (o !== OWNER && now - s.vaults[o].at > 180 * DAY && !Object.values(s.devices).some(d => d.who === o)) { delete s.vaults[o]; await this.store.delete(vaultFor(o)); }
       s.swept = now; await this.store.put("s", s);
     }
     await this.store.put("w", all); await this.store.put("shares", shares); await this.store.put("subs", subs);
@@ -161,7 +183,7 @@ export class Desk {
 
   // ---- notifications
   async alert(w, all, subs, s, now) {
-    const l = tell(w, now, w.conn && all[w.conn.k]);
+    const l = tell(w, now, w.conn && all[keyFor(w.who || OWNER, w.conn.k)]);
     if (l.length) await this.send(w.by.filter(d => s.devices?.[d]), subs, { title: `${w.num} to ${w.b.city || w.to}`, body: l.join(" "), k: w.k });
   }
   async vapid() { let v = await this.store.get("vapid"); if (!v) await this.store.put("vapid", v = await newVapid()); return v; }
@@ -189,10 +211,10 @@ export class Desk {
   }
 
   // ---- shared links: anyone with the link sees one flight, until 3 hours after it lands
-  async share(b) {
-    const all = await this.flights(), shares = (await this.store.get("shares")) || {}, k = String(b?.k), had = Object.keys(shares).find(t => shares[t].k === k);
+  async share(id, who, b) {
+    const all = await this.flights(), shares = (await this.store.get("shares")) || {}, k = keyFor(who, String(b?.k)), had = Object.keys(shares).find(t => shares[t].k === k);
     if (b.off) { if (had) delete shares[had]; if (all[k] && !all[k].by.length) delete all[k]; await this.store.put("shares", shares); await this.store.put("w", all); return say({ off: true }); }
-    if (!all[k]) return say({ code: "gone" }, 404);
+    if (!all[k]?.by.includes(id)) return say({ code: "gone" }, 404);
     const t = had || [...crypto.getRandomValues(new Uint8Array(16))].map(x => x.toString(16).padStart(2, "0")).join("");
     shares[t] ||= { k, at: Date.now() };
     await this.store.put("shares", shares); await this.wake(Date.now() + 1000);
@@ -208,23 +230,31 @@ export class Desk {
   }
 
   // ---- backup: encrypted on the device, so this only ever holds unreadable text
-  async vault(req, u, b) {
-    const v = await this.store.get("vault");
+  async vault(s, who, req, u, b) {
+    const at = vaultFor(who), v = await this.store.get(at);
     if (b) {
       if (!/^[\w+/=]+$/.test(b.data) || !/^[0-9a-f]{64}$/.test(b.proof)) throw 0;
       if (!b.fresh && (v?.v || 0) !== b.base) return say({ code: "stale", v: v?.v || 0 }, 409);
       const n = { v: (v?.v || 0) + 1, data: b.data, proof: await hash(b.proof), at: Date.now() };
-      await this.store.put("vault", n); return say({ v: n.v });
+      await this.store.put(at, n); s.vaults[who] = { proof: n.proof, at: n.at }; await this.store.put("s", s);
+      return say({ v: n.v });
     }
     if (!v) return say({ v: 0 });
     return say(+u.searchParams.get("v") === v.v ? { v: v.v, same: true } : { v: v.v, data: v.data, at: v.at });
   }
-  // The recovery code proves a device belongs to the owner, so a lost phone can't lock them out
+  // A recovery code opens one person's backup, and connects this device as theirs. It can't be guessed: it has 125 random bits
   async recover(req, s, id) {
-    const b = req.method === "POST" ? await req.json().catch(() => ({})) : {}, v = await this.store.get("vault"), now = Date.now(), t = this.tries && now - this.tries.at < H ? this.tries : (this.tries = { at: now, n: 0 });
-    if (++t.n > 20) return say({ code: "busy" }, 429);
-    if (!v || !/^[0-9a-f]{64}$/.test(b.proof) || await hash(b.proof) !== v.proof) return say({ code: "code" }, 403);
-    if (!s.devices[id]) { const ids = Object.keys(s.devices).sort((x, y) => s.devices[x] - s.devices[y]); if (ids.length >= MAX) delete s.devices[ids[0]]; s.devices[id] = now; await this.store.put("s", s); }
+    const b = req.method === "POST" ? await req.json().catch(() => ({})) : {}, now = Date.now(), t = this.tries && now - this.tries.at < H ? this.tries : (this.tries = { at: now, n: 0 });
+    if (++t.n > 100) return say({ code: "busy" }, 429);
+    const proof = /^[0-9a-f]{64}$/.test(b.proof) ? await hash(b.proof) : null, who = proof && Object.keys(s.vaults).find(o => s.vaults[o].proof === proof);
+    if (!who) return say({ code: "code" }, 403);
+    if (s.devices[id]?.who !== who) {
+      const mine = Object.keys(s.devices).filter(d => s.devices[d].who === who).sort((x, y) => s.devices[x].seen - s.devices[y].seen);
+      if (mine.length >= MAX) delete s.devices[mine[0]];
+      s.devices[id] = { at: now, seen: now, who };
+      const all = await this.flights(); for (const k in all) all[k].by = all[k].by.filter(d => d !== id); // its flights are sent again under the right person
+      await this.store.put("w", all); await this.store.put("s", s);
+    }
     return say({ ok: true });
   }
 }
