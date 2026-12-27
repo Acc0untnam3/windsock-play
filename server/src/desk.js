@@ -226,7 +226,7 @@ export class Desk {
     if (w.s.reg && w.s.off && !w.s.on && now - (w.s.looked || 0) > 2 * M && now - (this.viewed || 0) > 20_000) { this.viewed = now; await this.wake(now); }
     const v = times(w, now), s = w.s, p = s.pos && now - s.pos.at < 30 * M && v.phase !== "before" && v.phase !== "waiting" ? { lat: s.pos.lat, lon: s.pos.lon, track: s.pos.track, at: s.pos.at } : null;
     const place = (c, q) => ({ code: c, city: q.city, tz: q.tz, lat: q.lat, lon: q.lon });
-    return say({ num: w.num, air: s.air, from: place(w.from, w.a), to: place(w.to, w.b), sd: w.sd, sa: w.sa, d: v.d, e: v.e, phase: v.phase, guess: v.guess, off: s.off, on: s.on, at: s.at, belt: s.belt, pos: p, seen: Math.max(s.checked || 0, s.pos?.at || 0), now });
+    return say({ num: w.num, air: s.air, from: place(w.from, w.a), to: place(w.to, w.b), sd: w.sd, sa: w.sa, d: v.d, e: v.e, phase: v.phase, guess: v.guess, off: s.off, on: s.on, dt: s.dt, dg: s.dg, at: s.at, belt: s.belt, pos: p, seen: Math.max(s.checked || 0, s.pos?.at || 0), now });
   }
 
   // ---- backup: encrypted on the device, so this only ever holds unreadable text
