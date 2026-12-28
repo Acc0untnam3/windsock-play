@@ -136,8 +136,9 @@ dialog h2,form h2{font:700 30px/1.05 Board,Geist,sans-serif;letter-spacing:0}
 
 /* ---- version 27: iPhone Home Screen quirks.
    Installed with the page under the status bar, iOS first makes the app shorter than the screen by the status bar's height, and only
-   grows it if the page itself is that tall. Anything still left over takes the tab bar's colour.
-   iOS also blurs the top of the app unless a solid, fixed, full-width strip is there. */
+   grows it if the page itself is that tall.
+   iOS also blurs the top of the app, tinted with the page colour (so keep that dark), unless a solid, fixed, full-width strip is there.
+   Installs from before this version can't avoid the blur, so their buttons sit just below it. */
 #topedge{display:none}
-@media(display-mode:standalone) and (max-width:899px){html,body{background:light-dark(#fff,#0c1d2f)}html{height:auto;overflow:visible;min-height:100%;min-height:min(100lvh,calc(100% + env(safe-area-inset-top,0px)))}body{height:auto;min-height:inherit;overflow:visible;touch-action:none}
-@supports(-webkit-touch-callout:none){#topedge{display:block;position:fixed;inset:0 0 auto;height:12px;background:#06182a;z-index:7;pointer-events:none}header{background:linear-gradient(#06182a 12px,#06182acc 40px,#06182a00)}}}
+@media(display-mode:standalone) and (max-width:899px){html,body{background:#06182a}html{height:auto;overflow:visible;min-height:100%;min-height:min(100lvh,calc(100% + env(safe-area-inset-top,0px)))}body{height:auto;min-height:inherit;overflow:visible;touch-action:none}
+@supports(-webkit-touch-callout:none){#topedge{display:block;position:fixed;inset:0 0 auto;height:12px;background:#06182a;z-index:7;pointer-events:none}header{background:linear-gradient(#06182a 12px,#06182acc 40px,#06182a00);padding-top:max(12px,min(10*env(safe-area-inset-top,0px),env(safe-area-inset-top,0px) + 38px))}}}
