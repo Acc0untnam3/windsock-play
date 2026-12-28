@@ -103,7 +103,7 @@ export class Desk {
     await new Promise(r => setTimeout(r, Math.max(0, GAP - (Date.now() - this.last))));
     this.last = Date.now();
     let r;
-    try { r = await fetch(`https://aerodatabox.p.rapidapi.com${encodeURI(path)}${query && (path.includes("?") ? "&" : "?") + query}`, { headers: { "x-rapidapi-key": key, "x-rapidapi-host": "aerodatabox.p.rapidapi.com" }, signal: AbortSignal.timeout(20000) }); }
+    try { r = await fetch(`https://aerodatabox.p.rapidapi.com${encodeURI(path)}${query && (path.includes("?") ? "&" : "?") + query}`, { headers: { "x-rapidapi-key": key, "x-rapidapi-host": "aerodatabox.p.rapidapi.com" }, signal: AbortSignal.timeout(trim ? 40000 : 20000) }); }
     catch { return say({ code: "down" }, 502); }
     if (r.status === 401 || r.status === 403) {
       const m = String((await r.json().catch(() => ({})))?.message || "").slice(0, 160).replaceAll(key, "[key]");
