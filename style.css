@@ -132,3 +132,4 @@ dialog h2,form h2{font:700 30px/1.05 Board,Geist,sans-serif;letter-spacing:0}
 .tk .code{display:block;white-space:nowrap}.tk .code .dim{font-weight:450;margin-left:3px}.tk .code+.term{display:block;margin-left:0}.tk .ends:not(.full)>div:last-child .term{margin-left:auto}.tk .term{line-height:1.25}.tk .ends:not(.full) .mid{padding-top:3px;gap:2px}.tk .sock{max-height:34px}.tk1.hero{padding-top:12px;padding-bottom:14px}.tk2{padding-top:12px}
 .tk .who .back{margin:-10px -4px -10px -12px;width:38px;min-height:44px;padding:0;display:grid;place-items:center;flex:none}.tk .who:has(.back){justify-content:flex-start;gap:8px}.tk .who:has(.back) .pill{margin-left:auto}
 .heromark{width:72px;margin:4px 0 0 -3px}
+#grab:focus-visible{outline:none}#grab:focus-visible::before{outline:3px solid var(--hot);outline-offset:3px}
