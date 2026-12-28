@@ -29,7 +29,7 @@ const belt=({f,c})=>`<div class="belt"><span>Baggage belt</span>${f.belt?`<b cla
 const delay=(ms,what)=>Math.abs(ms)<5*M?'':ms>0?`<span class="late">${what} ${dur(ms)} late</span>`:`<span class="good">${what} ${dur(-ms)} early</span>`;
 const sorted=()=>[...flights,...(sel=='peek'&&peek?[peek]:[])].filter(f=>A[f.from]&&A[f.to]&&okT(f.sd)&&okT(f.sa)).map(f=>({f,c:calc(f)})).sort((x,y)=>x.c.d-y.c.d);
 // ---- map: satellite globe, with a plain drawn map if the phone can't run it
-const V=32,MY=['seat','ref','notes','cabin','pos','why'],CAB=['Economy','Premium economy','Business','First'],POS=['Window','Middle','Aisle'],WHY=['Leisure','Business','Family','Other'],flat=$('flat'),calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
+const V=33,MY=['seat','ref','notes','cabin','pos','why'],CAB=['Economy','Premium economy','Business','First'],POS=['Window','Middle','Aisle'],WHY=['Leisure','Business','Family','Other'],flat=$('flat'),calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
 let gl=null,glReady=false,marks=[],fitKey='',radar=null,seg='now',openTrip=null,pastAll=false,focus=null,peek=null;
 const shown=()=>({rain:true,night:true,route:true,...settings().layers});
 const sunAt=()=>{const n=new Date(),doy=(Date.UTC(n.getUTCFullYear(),n.getUTCMonth(),n.getUTCDate())-Date.UTC(n.getUTCFullYear(),0,1))/D+1;return[180-(n.getUTCHours()+n.getUTCMinutes()/60)*15,-23.44*Math.cos(2*Math.PI*(doy+10)/365)]};

@@ -26,7 +26,9 @@ function slim(text) {
   return JSON.stringify({ departures: j.departures?.map(row), arrivals: j.arrivals?.map(row) });
 }
 // Where an airport flies to: code, flights a day, airlines
-const routes = text => JSON.stringify({ routes: (JSON.parse(text)?.routes || []).filter(r => r?.destination?.iata).map(r => ({ destination: { iata: r.destination.iata }, averageDailyFlights: r.averageDailyFlights, operators: (r.operators || r.operations || []).map(o => ({ name: o?.name })).slice(0, 12) })) });
+function routes(text) {
+  return JSON.stringify({ routes: (JSON.parse(text)?.routes || []).filter(r => r?.destination?.iata).map(r => ({ destination: { iata: r.destination.iata }, averageDailyFlights: r.averageDailyFlights, operators: (r.operators || r.operations || []).map(o => ({ name: o?.name })).slice(0, 12) })) });
+}
 const hash = async t => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(t)))].map(b => b.toString(16).padStart(2, "0")).join("");
 const month = () => new Date(Date.now()).toISOString().slice(0, 7), say = (o, status = 200) => Response.json(o, { status });
 
