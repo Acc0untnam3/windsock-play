@@ -1,4 +1,4 @@
-const C = "windsock-app-29", T = "windsock-tiles", SHELL = ["./", "app.js?v=29", "style.css?v=29", "maplibre-gl.css", "maplibre-gl-csp.js", "maplibre-gl-csp-worker.js", "d3.min.js", "topojson.min.js", "airports.csv", "land.json", "icon-192.png", "geist.woff2", "board.woff2", "mark.svg", "places.json", "tools.js?v=29", "sock.js?v=29"];
+const C = "windsock-app-30", T = "windsock-tiles", SHELL = ["./", "app.js?v=30", "style.css?v=30", "maplibre-gl.css", "maplibre-gl-csp.js", "maplibre-gl-csp-worker.js", "d3.min.js", "topojson.min.js", "airports.csv", "land.json", "icon-192.png", "geist.woff2", "board.woff2", "mark.svg", "places.json", "tools.js?v=30", "sock.js?v=30"];
 for (let z = 0; z < 3; z++) for (let x = 0; x < 2 ** z; x++) for (let y = 0; y < 2 ** z; y++) SHELL.push(`tiles/${z}/${x}/${y}.jpg`);
 addEventListener("install", e => e.waitUntil(caches.open(C).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: "no-cache" })))).then(() => skipWaiting())));
 addEventListener("activate", e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x.startsWith("windsock-") && x != C && x != T).map(x => caches.delete(x)))).then(() => clients.claim())));

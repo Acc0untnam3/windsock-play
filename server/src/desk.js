@@ -16,7 +16,14 @@ const RULES = [
   [/^\/aircrafts\/reg\/[A-Za-z0-9-]{2,10}$/, 1, "", 60 * DAY, 60 * DAY],
   [/^\/flights\/[A-Za-z0-9 ]{2,9}\/delays$/, 6, "", 20 * DAY, 20 * DAY],
   [/^\/airports\/iata\/[A-Z]{3}\/delays$/, 6, "", 2 * H, H],
+  [/^\/flights\/airports\/iata\/[A-Z]{3}\/\d{4}-\d\d-\d\dT\d\d:\d\d\/\d{4}-\d\d-\d\dT\d\d:\d\d\?direction=(Departure|Arrival)$/, 2, "withLeg=true&withCancelled=true&withCodeshared=false&withCargo=false&withPrivate=false&withLocation=false", 20 * M, 5 * M, slim],
 ];
+// A big airport's board runs to megabytes. Keep only what the app reads
+function slim(text) {
+  const t = v => v?.utc ? { utc: v.utc } : undefined, end = e => e && { airport: e.airport?.iata ? { iata: e.airport.iata } : undefined, scheduledTime: t(e.scheduledTime), revisedTime: t(e.revisedTime), terminal: e.terminal };
+  const row = x => ({ number: x.number, status: x.status, isCargo: x.isCargo || undefined, codeshareStatus: x.codeshareStatus, airline: x.airline?.name && { name: x.airline.name }, departure: end(x.departure), arrival: end(x.arrival), movement: end(x.movement) }), j = JSON.parse(text) || {};
+  return JSON.stringify({ departures: j.departures?.map(row), arrivals: j.arrivals?.map(row) });
+}
 const hash = async t => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(t)))].map(b => b.toString(16).padStart(2, "0")).join("");
 const month = () => new Date(Date.now()).toISOString().slice(0, 7), say = (o, status = 200) => Response.json(o, { status });
 
@@ -73,7 +80,8 @@ export class Desk {
       if (p === "/vault") return await this.vault(s, who, req, u, req.method === "PUT" ? await body(owner ? BIG : SMALL) : null);
     } catch { return say({ code: "input" }, 400); }
     if (!p.startsWith("/fd/") || req.method !== "GET") return say({ code: "input" }, 404);
-    return this.ask(key, s, decodeURIComponent(p.slice(3)), req.headers.get("x-windsock-fresh") === "1", false, who);
+    const way = u.searchParams.get("direction");
+    return this.ask(key, s, decodeURIComponent(p.slice(3)) + (way ? `?direction=${way}` : ""), req.headers.get("x-windsock-fresh") === "1", false, who);
   }
   // Space for one more guest, letting go of the one away longest who has nothing saved here
   room(s, now) {
@@ -88,14 +96,14 @@ export class Desk {
   async ask(key, s, path, fresh, must, who = OWNER) {
     const rule = RULES.find(([r]) => r.test(path));
     if (!rule) return say({ code: "input" }, 404);
-    const [re, cost, query, keep, keepFresh] = rule, now = Date.now(), had = await this.store.get("c:" + path), head = { "content-type": "application/json" };
+    const [re, cost, query, keep, keepFresh, trim] = rule, now = Date.now(), had = await this.store.get("c:" + path), head = { "content-type": "application/json" };
     const good = fresh ? keepFresh : keep || await this.keepFor(re.exec(path), now), give = c => new Response(c.t, { headers: { ...head, "x-windsock-left": String(leftFor(s, who)), "x-windsock-age": String(Date.now() - c.at) } });
     if (had && !must && now - had.at < good) return give(had);
     if (cost > leftFor(s, who)) return say({ code: "quota" }, 429);
     await new Promise(r => setTimeout(r, Math.max(0, GAP - (Date.now() - this.last))));
     this.last = Date.now();
     let r;
-    try { r = await fetch(`https://aerodatabox.p.rapidapi.com${encodeURI(path)}${query && "?" + query}`, { headers: { "x-rapidapi-key": key, "x-rapidapi-host": "aerodatabox.p.rapidapi.com" }, signal: AbortSignal.timeout(20000) }); }
+    try { r = await fetch(`https://aerodatabox.p.rapidapi.com${encodeURI(path)}${query && (path.includes("?") ? "&" : "?") + query}`, { headers: { "x-rapidapi-key": key, "x-rapidapi-host": "aerodatabox.p.rapidapi.com" }, signal: AbortSignal.timeout(20000) }); }
     catch { return say({ code: "down" }, 502); }
     if (r.status === 401 || r.status === 403) {
       const m = String((await r.json().catch(() => ({})))?.message || "").slice(0, 160).replaceAll(key, "[key]");
@@ -108,7 +116,7 @@ export class Desk {
     await this.store.put("s", s);
     const none = r.status === 204 || r.status === 404;
     if (none || !r.ok) { await r.body?.cancel(); if (!none) return say({ code: "down", n: r.status }, 502); }
-    const c = { at: Date.now(), t: none ? "null" : await r.text() };
+    const c = { at: Date.now(), t: none ? "null" : trim ? trim(await r.text()) : await r.text() };
     if (c.t.length < BIG) await this.store.put("c:" + path, c);
     if (!keep) await this.learn(re.exec(path), c.t);
     return give(c);

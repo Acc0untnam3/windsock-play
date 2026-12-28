@@ -72,7 +72,7 @@ const level = (gap, need) => gap < 0 ? 3 : gap < need * .6 * M ? 2 : gap < need 
 // Compare with what the owner has already been told, and say only what is new and useful
 export function tell(w, now, next) {
   const s = w.s, t = w.told, o = [], v = times(w, now), A = x => clock(x, w.a.tz), B = x => clock(x, w.b.tz), old = now - 3 * H;
-  if (s.cancelled) { if (!t.x) { t.x = 1; o.push("Cancelled. Contact the airline about rebooking."); } return o; }
+  if (s.cancelled) { if (!t.x) { t.x = 1; o.push("Cancelled. Open Windsock to find another flight."); } return o; }
   if (t.x) { delete t.x; o.push("No longer shown as cancelled. Check with the airline."); }
   if (!v.real) {
     const from = t.d || w.sd, late = v.d - w.sd;
@@ -94,7 +94,7 @@ export function tell(w, now, next) {
   // The next flight, if you change planes
   if (next && w.conn && !s.cancelled && !next.s.cancelled && now > w.sd - 24 * H) {
     const nd = times(next, now).d, gap = nd - v.e, l = level(gap, w.conn.need);
-    if (l > Math.max(t.c || 0, level(next.sd - w.sa, w.conn.need))) o.push(l === 3 ? `Your next flight, ${next.num}, now leaves before you arrive. Ask the airline about rebooking.` : `Only ${dur(gap)} to change planes in ${w.b.city} for ${next.num}.`);
+    if (l > Math.max(t.c || 0, level(next.sd - w.sa, w.conn.need))) o.push(l === 3 ? `Your next flight, ${next.num}, now leaves before you arrive. Open Windsock to find another flight.` : `Only ${dur(gap)} to change planes in ${w.b.city} for ${next.num}.`);
     t.c = Math.max(t.c || 0, l);
   }
   const lv = leaveBy(w);
