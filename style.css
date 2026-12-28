@@ -142,3 +142,18 @@ dialog h2,form h2{font:700 30px/1.05 Board,Geist,sans-serif;letter-spacing:0}
 #topedge{display:none}
 @media(display-mode:standalone) and (max-width:899px){html,body{background:#06182a}html{height:auto;overflow:visible;min-height:100%;min-height:min(100lvh,calc(100% + env(safe-area-inset-top,0px)))}body{height:auto;min-height:inherit;overflow:visible;touch-action:none}
 @supports(-webkit-touch-callout:none){#topedge{display:block;position:fixed;inset:0 0 auto;height:12px;background:#06182a;z-index:7;pointer-events:none}header{background:linear-gradient(#06182a 12px,#06182acc 40px,#06182a00);padding-top:max(12px,min(10*env(safe-area-inset-top,0px),env(safe-area-inset-top,0px) + 38px))}}}
+
+/* ---- version 29: in-flight map, boarding pass, compensation, days abroad, following */
+#fly{position:fixed;inset:auto 0 0;z-index:8;max-height:62%;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;touch-action:pan-y;background:var(--page);border-radius:22px 22px 0 0;box-shadow:0 -4px 24px #04101d59;padding:10px 10px calc(14px + env(safe-area-inset-bottom))}#fly[hidden]{display:none}
+.fly #sheet,.fly nav,.fly .tools,.fly #tip{display:none}.fly #mapbox{z-index:5}.fly .maplibregl-ctrl-bottom-right{bottom:var(--cover,0)!important}
+#fly .hero{margin:0;padding:12px 16px 16px;border-radius:16px}#fly .who{align-items:center}.flyb{display:flex;gap:8px}.flyb button{background:#ffffff29;color:#fff;min-height:44px;padding:0 14px;border-radius:12px}#fly .hd{margin-top:2px}#fly .hero .lead{font-size:34px;margin:6px 0}#fly .hero .two1{display:flex;flex-direction:column;margin-top:4px}#fly .hero .two1 .flaps{font-size:46px}
+.over{margin:10px 0 6px}.over b{display:block;font:700 25px/1.1 Board,Geist,sans-serif}.over span{color:var(--dim);font-size:15px}#fly .hero .keys{margin-top:12px;padding-top:12px}#fly .hero .keys b{font-size:20px;white-space:nowrap}#fly .hero .keys span{font-size:13px}
+.next{padding:14px 8px 0}.next h3{margin:0 0 4px}.next>div{display:flex;justify-content:space-between;gap:14px;padding:9px 0;border-bottom:1px solid var(--line)}.next small{display:block;font-weight:400;font-size:13px;color:var(--dim)}.next>div>span{text-align:right;white-space:nowrap;font-weight:560}.next p{margin-top:10px}
+.ap.town b{font-size:12px;font-weight:600;background:#06182ab0;color:#fff}.ap.town i{width:6px;height:6px}
+.scan{margin:12px 0}.scan+input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+.owed{border-left:0;box-shadow:inset 0 0 0 2px var(--sign)}.owed p{margin:6px 0}.lnk.owe{display:flex;justify-content:space-between;gap:12px;width:100%;text-align:left;min-height:44px;align-items:center}.lnk.owe b{font:700 21px Board,Geist,sans-serif}
+.days{font:700 30px/1 Board,Geist,sans-serif}.bar90{height:10px;border-radius:5px;background:var(--line);overflow:hidden;margin:8px 0 12px}.bar90 i{display:block;height:100%;background:var(--act)}
+.fohead{font:700 34px/1.1 Board,Geist,sans-serif;margin:12px 0}.fohead .late{font:600 15px Geist,sans-serif;margin-left:10px}#fodlg h2{margin-bottom:2px}
+@media(min-width:900px){.fly #shell{display:block}#fly{left:24px;bottom:24px;right:auto;width:420px;border-radius:22px}}
+@media(max-width:350px){.quick button{font-size:12px}#fly .hero .keys b{font-size:17px}}
+#fly .hero .keys{grid-auto-flow:row;grid-template-columns:1fr 1fr;gap:10px 14px}#fly .hero .keys div{border:0;padding:0}

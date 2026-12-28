@@ -1,0 +1,51 @@
+// Windsock's working-out: what is under the plane, boarding pass codes, delay compensation and days abroad. No page code here, so it can be tested alone.
+const Tools=(()=>{
+const M=6e4,H=36e5,DAY=864e5,R=Math.PI/180,E=6371;
+const dist=(a,b)=>{const s=Math.sin((b[1]-a[1])*R/2)**2+Math.cos(a[1]*R)*Math.cos(b[1]*R)*Math.sin((b[0]-a[0])*R/2)**2;return 2*E*Math.asin(Math.min(1,Math.sqrt(s)))};
+const bear=(a,b)=>{const d=(b[0]-a[0])*R;return(Math.atan2(Math.sin(d)*Math.cos(b[1]*R),Math.cos(a[1]*R)*Math.sin(b[1]*R)-Math.sin(a[1]*R)*Math.cos(b[1]*R)*Math.cos(d))/R+360)%360};
+// A point part of the way along the shortest route
+const along=(a,b,t)=>{const d=dist(a,b)/E;if(d<1e-6)return[...a];const A=Math.sin((1-t)*d)/Math.sin(d),B=Math.sin(t*d)/Math.sin(d),x=A*Math.cos(a[1]*R)*Math.cos(a[0]*R)+B*Math.cos(b[1]*R)*Math.cos(b[0]*R),y=A*Math.cos(a[1]*R)*Math.sin(a[0]*R)+B*Math.cos(b[1]*R)*Math.sin(b[0]*R),z=A*Math.sin(a[1]*R)+B*Math.sin(b[1]*R);return[Math.atan2(y,x)/R,Math.atan2(z,Math.hypot(x,y))/R]};
+const inside=(c,x,y)=>{let k=false;for(let i=0,j=c.length-2;i<c.length;j=i,i+=2)if(c[i+1]>y!=c[j+1]>y&&x<(c[j]-c[i])*(y-c[i+1])/(c[j+1]-c[i+1])+c[i])k=!k;return k};
+const the=n=>/([Ss]ea|Ocean|Channel|Strait|[Mm]ountains|Desert|Alps|Caucasus|Massif|Himalayas?|Andes|Pyrenees|Apennines|Urals|Range|Dolomites|Highlands|Hills|Sahara|Rockies|Sudetes|Minor)$|^(Gulf|Bay|Strait|Sea|Straits) of /.test(n)?`the ${n.replace(/^The /,'')}`:n;
+const region=(G,q)=>G.r.find(r=>inside(r[3],q[0],q[1]));
+// Airlines keep out of Ukraine and the closed airspace beside it, so a route that would cross it goes round. Otherwise the shortest way
+const SHUT=[22.1,48.3,24,50.6,23.6,51.6,30,51.6,34,52.4,40.5,50,40.5,46.6,39,45,37,44.6,32,44.5,30,45.2,28.2,45.5,29.5,47.5,26.6,48.3,24.8,47.8],VIA=[[29.2,43.6],[22.6,53.2]];
+function route(a,b){const line=(p,q)=>{const n=Math.max(1,Math.ceil(dist(p,q)/25));return Array.from({length:n+1},(_,i)=>along(p,q,i/n))},hit=l=>l.some(q=>inside(SHUT,q[0],q[1]));let l=line(a,b);if(hit(l)&&!inside(SHUT,...a)&&!inside(SHUT,...b)){const alt=VIA.map(v=>[...line(a,v),...line(v,b).slice(1)]).filter(q=>!hit(q)).map(q=>[length(q),q]).sort((x,y)=>x[0]-y[0])[0];if(alt)l=alt[1]}return l}
+const length=l=>l.reduce((s,q,i)=>i?s+dist(l[i-1],q):0,0);
+// The point a given distance along a route, and the direction it is heading there
+function at(l,km){for(let i=1;i<l.length;i++){const d=dist(l[i-1],l[i]);if(km<=d||i==l.length-1)return{q:along(l[i-1],l[i],Math.max(0,Math.min(1,d?km/d:0))),r:bear(l[i-1],l[i])};km-=d}return{q:l[0],r:0}}
+const DIR=['north','north-east','east','south-east','south','south-west','west','north-west'];
+// What is below: a sea or mountain range if there is one, and the most useful town nearby
+function below(G,q){const r=region(G,q);let best=null,bs=1e9;const w=250/Math.max(.2,Math.cos(q[1]*R))/111;for(const p of G.p){if(Math.abs(p[3]-q[1])>2.3||Math.abs(p[2]-q[0])>w)continue;const d=dist(q,[p[2],p[3]]);if(d>250)continue;const s=d-22*Math.log10(p[4]);if(s<bs){bs=s;best={name:p[0],cc:p[1],km:d,dir:DIR[Math.round(bear([p[2],p[3]],q)/45)%8]}}}
+return{over:r?the(r[0]):null,sea:!!r?.[1],town:best}}
+// Towns, seas and mountains still to come on the way from a to b, with how far along and which side
+function ahead(G,l,max=30){const n=l.length-1,o=[],seen=new Set(),km=[0];for(let i=1;i<=n;i++)km.push(km[i-1]+dist(l[i-1],l[i]));const L=km[n];let was=region(G,l[0])?.[0];for(let i=1;i<n;i++){const r=region(G,l[i])?.[0];if(r&&r!=was&&!seen.has(r)){seen.add(r);o.push({name:the(r),region:1,km:km[i],at:l[i]})}was=r}
+const la=l.map(q=>q[1]),y0=Math.min(...la)-1,y1=Math.max(...la)+1,c=[];
+for(const p of G.p){if(p[4]<120||p[3]<y0||p[3]>y1)continue;let d=1e9,k=0;for(let i=0;i<=n;i++){if(Math.abs(l[i][1]-p[3])>1)continue;const e=dist(l[i],[p[2],p[3]]);if(e<d){d=e;k=i}}if(d>75||km[k]<45||L-km[k]<45)continue;const t=(bear(l[k],[p[2],p[3]])-bear(l[k],l[Math.min(n,k+1)])+540)%360-180;c.push({name:p[0],cc:p[1],km:km[k],off:d,side:d<15?'below':t<0?'left':'right',at:[p[2],p[3]],pop:p[4]})}
+// The biggest place in each stretch of about 150 km
+c.sort((x,y)=>y.pop-x.pop);for(const x of c)if(!o.some(z=>!z.region&&Math.abs(z.km-x.km)<150))o.push(x);return o.sort((x,y)=>x.km-y.km).slice(0,max)}
+
+// ---- boarding pass barcodes (the IATA standard every airline prints)
+function pass(text,now=Date.now()){text=String(text||'').replace(/[\r\n]+$/,'');if(!/^M[1-9]/.test(text)||text.length<58)return null;const n=+text[1],o=[];let i=23;for(let k=0;k<n&&i+37<=text.length;k++){const g=(s,l)=>text.slice(i+s,i+s+l).trim(),ref=g(0,7),from=g(7,3),to=g(10,3),air=g(13,3),num=g(16,5),day=g(21,3),cab=g(24,1),seat=g(25,4),size=parseInt(g(35,2),16)||0;i+=37+size;
+const m=/^0*(\d{1,4})([A-Z]?)$/.exec(num);if(!/^[A-Z]{3}$/.test(from)||!/^[A-Z]{3}$/.test(to)||!/^[A-Z0-9]{2,3}$/.test(air)||!m||!/^\d{1,3}$/.test(day)||+day<1||+day>366)continue;
+// The code holds only the day of the year, so take the year that puts it closest to now
+const y=new Date(now).getUTCFullYear(),d=[y-1,y,y+1].map(Y=>new Date(Date.UTC(Y,0,+day))).filter((t,j)=>+day<366||t.getUTCFullYear()==y-1+j).sort((p,q)=>Math.abs(p-now)-Math.abs(q-now))[0];if(!d)continue;
+const st=/^0*(\d{1,3}[A-Z])$/.exec(seat);o.push({num:air+m[1]+m[2],from,to,day:d.toISOString().slice(0,10),...(ref?{ref}:{}),...(st?{seat:st[1]}:{}),...(CABIN[cab]?{cabin:CABIN[cab]}:{})})}return o.length?o:null}
+const CABIN={};for(const[k,l]of[['First','FAP'],['Business','JCDIZ'],['Premium economy','W'],['Economy','YBHKLMQTVXSNGOUE']])for(const c of l)CABIN[c]=k;
+
+// ---- delay compensation: UK and EU rules, checked December 2026. The EU's new law keeps these amounts and applies from 23 October 2027
+const EU='AT BE BG HR CY CZ DK EE FI FR DE GR HU IE IT LV LT LU MT NL PL PT RO SK SI ES SE GP GF MQ RE YT MF'.split(' '),EEA=[...EU,'IS','NO','LI','CH'];
+const UKAIR='BA U2 LS BY VS LM T3 SI ZT VL9 MT0 EZY EXS TOM VIR LOG EZE RUK'.split(' '),EUAIR='FR W6 W4 LH AF KL IB VY AZ SK TP AY LX OS SN EI FI DY D8 LO OK RO A3 OU BT JP HV TO EW DE X3 4Y EN V7 UX I2 NT WK 2L LG KM OA FB QS PC0 XK A5 SS BF TX TE EC EJU RYR WZZ DLH AFR KLM IBE VLG AEE TB OR XQ0 NO ZB0 NE VF0 DS WF CL VOE WMT'.split(' ');
+const codeOf=num=>/^([A-Z]{3}|[A-Z0-9]{2})(?=\d)/.exec(num||'')?.[1]||'';
+function owed(f){const air=codeOf(f.num),uk=UKAIR.includes(air),eu=EUAIR.includes(air);const law=f.fromC=='GB'?'UK':EEA.includes(f.fromC)?'EU':f.toC=='GB'&&(uk||eu)?'UK':EEA.includes(f.toC)&&eu?'EU':null;if(!law)return null;const far=f.km,within=law=='EU'&&EEA.includes(f.fromC)&&EEA.includes(f.toC);
+if(!f.cancelled&&f.late<3*H)return null;const band=far<=1500?0:far<=3500||within?1:2,half=band==2&&!f.cancelled&&f.late<4*H,amt=(law=='UK'?[220,350,520]:[250,400,600])[band]/(half?2:1);return{law,amt,text:(law=='UK'?'£':'€')+amt,band,half}}
+
+// ---- days abroad
+const SCH='AT BE BG HR CZ DK EE FI FR DE GR HU IS IT LV LI LT LU MT NL NO PL PT RO SK SI ES SE CH'.split(' '),day=s=>Math.floor(Date.parse(s.slice(0,10)+'T00:00Z')/DAY);
+// Where you were between flights. `l` has local times: {from,to,fromC,toC,sd,sa}. Days you travel count for both places, as border officers count them
+function stays(l,now){const t=Math.floor(now/DAY),o=[];l=[...l].sort((a,b)=>a.d-b.d);for(let i=0;i<l.length;i++){const x=l[i],y=l[i+1],a=day(x.sa);if(!y){o.push({c:x.toC,a,b:Math.max(a,t),open:1});continue}const b=Math.max(a,day(y.sd));o.push({c:x.toC,a,b,...(y.fromC!=x.toC?{gap:y.fromC}:{}),...(y.d-x.e<12*H&&y.from==x.to?{change:1}:{})})}return o}
+function abroad(l,now,from,to){const m=new Map(),a0=day(from),b0=day(to);for(const s of stays(l,now)){if(s.change)continue;if(!m.has(s.c))m.set(s.c,new Set());for(let d=Math.max(s.a,a0);d<=Math.min(s.b,b0);d++)m.get(s.c).add(d)}return[...m].map(([c,s])=>[c,s.size]).filter(q=>q[1]).sort((a,b)=>b[1]-a[1])}
+function schengen(l,now){const t=Math.floor(now/DAY),s=new Set();for(const x of stays(l,now)){if(!SCH.includes(x.c)||x.change)continue;for(let d=x.a;d<=x.b;d++)s.add(d)}const used=e=>{let n=0;for(let d=e-179;d<=e;d++)if(s.has(d))n++;return n};let most=0,when=null,over=null;for(const d of[...s].filter(d=>d>t).sort((a,b)=>a-b)){const n=used(d);if(n>most){most=n;when=d}if(n>90&&over==null)over=d}
+const iso=d=>d==null?null:new Date(d*DAY).toISOString().slice(0,10);return{used:used(t),most,when:iso(when),over:iso(over),any:s.size>0}}
+return{dist,bear,along,route,length,at,below,ahead,region,pass,owed,stays,abroad,schengen,EEA,SCH,the}})();
+if(typeof module!='undefined')module.exports=Tools;

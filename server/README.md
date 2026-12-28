@@ -15,7 +15,7 @@ A small Cloudflare Worker. Cloudflare deploys it from `wrangler.jsonc` in the to
 
 **Alerts.** Sends notifications while the app is closed. It checks positions for free, and spends units mostly in the last hours before departure and just after landing: at most 12 checks a flight, fewer when the month is running low, with some always held back for landing.
 
-**Shared flights.** `GET /s/{code}` answers anyone who has the link, with that one flight's number, places, times, gates, belt and position. It stops three hours after landing, or when sharing is turned off.
+**Shared flights.** `GET /s/{code}` answers anyone who has the link, with that one flight's number, places, times, gates, belt and position. It stops three hours after landing, or when sharing is turned off. Someone who follows the link in their own Windsock can get alerts about it. They hear about delays, gates, take-off, landing and bags, never connections or when the traveller leaves home, and it uses no extra units.
 
 **Backup and sync.** Keeps one copy of each person's flights, encrypted on the phone with a recovery code that the server never sees. A device that proves it has the code is connected as that person. A guest's unused backup is deleted after about six months.
 
@@ -23,7 +23,7 @@ A small Cloudflare Worker. Cloudflare deploys it from `wrangler.jsonc` in the to
 
 - A fingerprint of each device and when it last connected, whether it is the owner's or a guest's, and the month's unit count.
 - With alerts on: each upcoming flight's number, date, airports, aircraft registration, connections and leave-for-the-airport minutes, plus the address Apple or Google gives for sending notifications. Never booking references, seats or notes.
-- For a shared flight: the same flight details, until the link ends.
+- For a shared flight: the same flight details and which devices follow it, until the link ends.
 - Each person's encrypted backup.
 - Answers from the flight data service, for up to 3 days (60 for aircraft details and usual delays).
 

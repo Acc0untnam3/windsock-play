@@ -69,6 +69,7 @@ export class Desk {
       if (p === "/guests" && req.method === "POST" && owner) { s.closed = (await body(100)).off ? 1 : 0; await this.store.put("s", s); await this.wake(now + 1000); return say(about()); }
       if (p === "/watch" && req.method === "POST") return await this.watch(s, id, who, await body(60_000));
       if (p === "/share" && req.method === "POST") return await this.share(id, who, await body(200));
+      if (p === "/follow" && req.method === "POST") return await this.follow(s, id, await body(200));
       if (p === "/vault") return await this.vault(s, who, req, u, req.method === "PUT" ? await body(owner ? BIG : SMALL) : null);
     } catch { return say({ code: "input" }, 400); }
     if (!p.startsWith("/fd/") || req.method !== "GET") return say({ code: "input" }, 404);
@@ -156,14 +157,14 @@ export class Desk {
       if (!wanted(w)) continue;
       const who = w.who || OWNER;
       let p = plan(w, now, leftFor(s, who), share(who));
-      if (p.over) { if (now > times(w, now).e + 6 * H) { for (const t in shares) if (shares[t].k === id(w)) delete shares[t]; delete all[id(w)]; } else next = Math.min(next, times(w, now).e + 6 * H + M); if (all[id(w)]) await this.alert(w, all, subs, s, now); continue; }
+      if (p.over) { if (now > times(w, now).e + 6 * H) { for (const t in shares) if (shares[t].k === id(w)) delete shares[t]; delete all[id(w)]; } else next = Math.min(next, times(w, now).e + 6 * H + M); if (all[id(w)]) await this.alert(w, all, subs, s, now, shares); continue; }
       if (p.track && w.s.reg) await this.look(w);
       if (key && (p.paid || (p = plan(w, now, leftFor(s, who), share(who))).paid)) {
         w.n++;
         const r = await this.ask(key, s, `/flights/number/${w.num}/${w.day}`, true, true, who);
         if (r.ok) { const t = await r.text(); for (const x of live) if (x.num === w.num && x.day === w.day) read(x, JSON.parse(t), Date.now()); } else w.s.checked = now; // try again at the next moment that matters
       }
-      await this.alert(w, all, subs, s, Date.now());
+      await this.alert(w, all, subs, s, Date.now(), shares);
       p = plan(w, Date.now(), leftFor(s, who), share(who)); next = Math.min(next, p.over ? now + 10 * M : p.next);
     }
     if (now - (s.swept || 0) > DAY) { // yesterday's answers aren't needed again
@@ -182,7 +183,11 @@ export class Desk {
   }
 
   // ---- notifications
-  async alert(w, all, subs, s, now) {
+  async alert(w, all, subs, s, now, shares = {}) {
+    // Followers hear about the flight itself, never the traveller's connection or when they leave home
+    const fans = Object.values(shares).filter(x => x.k === keyFor(w.who || OWNER, w.k)).flatMap(x => x.f || []).filter(d => s.devices?.[d] && !w.by.includes(d) && !(s.closed && s.devices[d].who !== OWNER));
+    const open = fans.length ? tell(structuredClone({ ...w, leave: null, conn: null }), now, null) : [];
+    if (open.length) await this.send([...new Set(fans)], subs, { title: `${w.num} to ${w.b.city || w.to}`, body: open.join(" "), k: "following" });
     const l = tell(w, now, w.conn && all[keyFor(w.who || OWNER, w.conn.k)]);
     if (l.length) await this.send(w.by.filter(d => s.devices?.[d]), subs, { title: `${w.num} to ${w.b.city || w.to}`, body: l.join(" "), k: w.k });
   }
@@ -219,6 +224,15 @@ export class Desk {
     shares[t] ||= { k, at: Date.now() };
     await this.store.put("shares", shares); await this.wake(Date.now() + 1000);
     return say({ t });
+  }
+  // Someone with a live link asks for alerts about it. It costs no units: the flight is being watched already
+  async follow(s, id, b) {
+    const shares = (await this.store.get("shares")) || {}, x = /^[0-9a-f]{32}$/.test(b?.t) && Object.hasOwn(shares, b.t) ? shares[b.t] : null;
+    if (!x) return say({ code: "gone" }, 404);
+    x.f = (x.f || []).filter(d => d !== id && s.devices[d]);
+    if (!b.off) { if (x.f.length >= 12) return say({ code: "full" }, 429); x.f.push(id); }
+    await this.store.put("shares", shares);
+    return say({ on: !b.off });
   }
   async view(t) {
     const x = ((await this.store.get("shares")) || {})[t], w = x && (await this.flights())[x.k], now = Date.now();
