@@ -62,5 +62,25 @@ function direct(rows,want){return once(rows).filter(x=>!x.off&&!x.gone&&x.d>=wan
 function change(first,second,want){const home=new Set(city(want.from)),end=new Set([...city(want.to),want.to]),pos=want.pos,L=dist(pos(want.from),pos(want.to)),by=new Map(),o=[],n={};for(const x of once(first))if(!x.off&&!x.gone&&x.d>=want.after&&!end.has(x.to)&&!home.has(x.to)&&dist(pos(want.from),pos(x.to))+dist(pos(x.to),pos(want.to))<L*1.7+500)by.set(x.to,[...by.get(x.to)||[],x]);
 for(const y of once(second).filter(y=>!y.off&&!y.gone).sort((a,b)=>a.e-b.e)){const x=(by.get(y.from)||[]).filter(x=>y.d-x.e>=75*M&&y.d-x.e<=7*H).sort((a,b)=>b.d-a.d)[0];if(!x||(n[y.from]||0)>1)continue;n[y.from]=(n[y.from]||0)+1;o.push({x,y,wait:y.d-x.e,one:codeOf(x.num)==codeOf(y.num),d:x.d,e:y.e})}return o.slice(0,8)}
 const law=(num,a,b)=>owed({num,fromC:a,toC:b,km:1,late:0,cancelled:true})?.law||null;
-return{board,direct,change,city,law,codeOf,flyTime:fly,dist,bear,along,route,length,at,below,ahead,region,pass,owed,stays,abroad,schengen,EEA,SCH,the}})();
+// ---- Explore: which places suit a month and a kind of trip
+const inM=(r,m)=>{const[a,b]=r.split('-').map(Number);return b==null?a==m:a<=b?m>=a&&m<=b:m>=a||m<=b};
+const place=q=>({n:q[0],c:q[1],a:q[2].split(' '),t:q[3],x:q[4],b:q[5],s:q[6],e:q[7]?q[7].split(';').map(e=>{const i=e.indexOf(':');return{r:e.slice(0,i),t:e.slice(i+1)}}):[],at:[q[9],q[8]],hi:q[10],lo:q[11],rain:q[12],sea:q[13],top:q[14]});
+const on=(p,m)=>p.e.filter(e=>inM(e.r,m)).map(e=>e.t),SKI=/^Ski(ing| season)/,AUR=/^Northern lights/;
+// How good a month is, from 0 to 1. Beaches want heat and warm sea, skiing wants its season, everything else wants comfortable and dry
+function season(p,m,v=''){const i=m-1,h=p.hi[i],r=p.rain[i],beach=v.includes('B')||!v&&/^B/.test(p.t),far=(x,a,b)=>x<a?a-x:x>b?x-b:0;let s;
+if(v.includes('S'))return p.e.some(e=>SKI.test(e.t)&&inM(e.r,m))?.95-Math.max(0,h-6)*.02:0;if(v.includes('X'))return p.e.some(e=>AUR.test(e.t)&&inM(e.r,m))?.95-r/900:0;
+if(beach){s=1-far(h,25,32)*.055;if(p.sea)s-=Math.max(0,23-p.sea[i])*.035}else s=1-(h<18?(18-h)*.036:h>28?(h-28)*.05:0);s-=Math.min(.42,Math.max(0,r-45)/420);if(on(p,m).length)s+=.08;return Math.max(0,Math.min(1,s))}
+const BAND={hot:[28,99],warm:[22,27],mild:[14,21],cold:[-99,13]};
+const wet=r=>r<=30?'Very dry':r<=60?'Mostly dry':r<=110?'Some rain':r<=180?'Often wet':'Very wet';
+// o: month (0 for any), v vibes, temp bands, dry, swim, max hours, cost, from [lon,lat], months still to come first
+function match(p,o,m){const i=m-1,h=p.hi[i];if(o.temp?.length&&!o.temp.some(b=>h>=BAND[b][0]&&h<=BAND[b][1]))return 0;if(o.dry&&p.rain[i]>60)return 0;if(o.swim&&!(p.sea&&p.sea[i]>=22))return 0;return season(p,m,o.v||'')}
+function find(l,o){const out=[];for(const p of l){const km=dist(o.from,p.at),t=fly(km);if(km<120||o.max&&t>o.max*H+5*M||o.cost?.length&&!o.cost.includes(p.x)||o.skip?.(p))continue;const v=o.v||'',hit=[...v].filter(k=>p.t.includes(k)).length;if(v&&hit<v.length)continue;let m=o.month,s;if(m)s=match(p,o,m);else{s=0;for(let k=1;k<=12;k++){const z=match(p,o,k);if(z>s+.001){s=z;m=k}}}if(!m||s<(o.temp?.length?.12:.3))continue;
+// What a place is best known for comes first in its list, so an early match counts for more
+let w=0;for(const k of v)w+=1-p.t.indexOf(k)/10;const score=s+(v?w/v.length*.3:.12*Math.min(1,p.e.length/2))+(p.top?.13:0)+(o.direct?.(p)?.12:0)-t/H*.012;out.push({p,m,s,score,km,t})}return out.sort((a,b)=>b.score-a.score)}
+// Months worth going, as ranges such as "May to June and September"
+function best(p){const s=p.hi.map((_,i)=>season(p,i+1)),top=Math.max(...s),ok=s.map(x=>x>=Math.max(.55,top*.88)),N='January February March April May June July August September October November December'.split(' ');if(ok.every(Boolean))return'All year';const o=[];for(let i=0;i<12;i++)if(ok[i]&&!ok[(i+11)%12]){let j=i;while(ok[(j+1)%12])j++;o.push(j==i?N[i]:`${N[i]} to ${N[j%12]}`)}return o.length>1?o.slice(0,-1).join(', ')+' and '+o[o.length-1]:o[0]||N[s.indexOf(top)]}
+// Skyscanner's own web addresses, as described in its developer pages. Nothing is sent until the link is opened
+const ymd=s=>s.slice(2,10).replaceAll('-','');
+function sky(from,to,out,back,o={}){const q=new URLSearchParams({adultsv2:String(o.people||1),cabinclass:'economy',rtn:back?'1':'0',preferdirects:String(!!o.direct),outboundaltsenabled:String(!!o.near),inboundaltsenabled:String(!!o.near)}),b=`https://www.skyscanner.net/transport/flights/${from.toLowerCase()}/${to.toLowerCase()}/`;if(o.month){const m=out.slice(2,7).replace('-','');q.set('oym',m);if(back)q.set('iym',back.slice(2,7).replace('-',''));return b+'?'+q}return`${b}${ymd(out)}/${back?ymd(back)+'/':''}?${q}`}
+return{place,on,season,wet,find,best,sky,board,direct,change,city,law,codeOf,flyTime:fly,dist,bear,along,route,length,at,below,ahead,region,pass,owed,stays,abroad,schengen,EEA,SCH,the}})();
 if(typeof module!='undefined')module.exports=Tools;

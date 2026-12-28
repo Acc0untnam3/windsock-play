@@ -16,6 +16,7 @@ const RULES = [
   [/^\/aircrafts\/reg\/[A-Za-z0-9-]{2,10}$/, 1, "", 60 * DAY, 60 * DAY],
   [/^\/flights\/[A-Za-z0-9 ]{2,9}\/delays$/, 6, "", 20 * DAY, 20 * DAY],
   [/^\/airports\/iata\/[A-Z]{3}\/delays$/, 6, "", 2 * H, H],
+  [/^\/airports\/iata\/[A-Z]{3}\/stats\/routes\/daily$/, 6, "", 30 * DAY, 30 * DAY, routes],
   [/^\/flights\/airports\/iata\/[A-Z]{3}\/\d{4}-\d\d-\d\dT\d\d:\d\d\/\d{4}-\d\d-\d\dT\d\d:\d\d\?direction=(Departure|Arrival)$/, 2, "withLeg=true&withCancelled=true&withCodeshared=false&withCargo=false&withPrivate=false&withLocation=false", 20 * M, 5 * M, slim],
 ];
 // A big airport's board runs to megabytes. Keep only what the app reads
@@ -24,6 +25,8 @@ function slim(text) {
   const row = x => ({ number: x.number, status: x.status, isCargo: x.isCargo || undefined, codeshareStatus: x.codeshareStatus, airline: x.airline?.name && { name: x.airline.name }, departure: end(x.departure), arrival: end(x.arrival), movement: end(x.movement) }), j = JSON.parse(text) || {};
   return JSON.stringify({ departures: j.departures?.map(row), arrivals: j.arrivals?.map(row) });
 }
+// Where an airport flies to: code, flights a day, airlines
+const routes = text => JSON.stringify({ routes: (JSON.parse(text)?.routes || []).filter(r => r?.destination?.iata).map(r => ({ destination: { iata: r.destination.iata }, averageDailyFlights: r.averageDailyFlights, operators: (r.operators || r.operations || []).map(o => ({ name: o?.name })).slice(0, 12) })) });
 const hash = async t => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(t)))].map(b => b.toString(16).padStart(2, "0")).join("");
 const month = () => new Date(Date.now()).toISOString().slice(0, 7), say = (o, status = 200) => Response.json(o, { status });
 
@@ -176,7 +179,7 @@ export class Desk {
       p = plan(w, Date.now(), leftFor(s, who), share(who)); next = Math.min(next, p.over ? now + 10 * M : p.next);
     }
     if (now - (s.swept || 0) > DAY) { // yesterday's answers aren't needed again
-      for (const [k, c] of await this.store.list({ prefix: "c:" })) if (now - c.at > (/^c:\/(aircrafts|flights\/[^/]+\/delays)/.test(k) ? 60 : 3) * DAY) await this.store.delete(k);
+      for (const [k, c] of await this.store.list({ prefix: "c:" })) if (now - c.at > (/^c:\/(aircrafts|flights\/[^/]+\/delays|airports\/iata\/[A-Z]+\/stats)/.test(k) ? 60 : 3) * DAY) await this.store.delete(k);
       for (const [d, x] of Object.entries(s.devices || {})) if (x.who !== OWNER && now - x.seen > (s.vaults[x.who] ? 180 : 45) * DAY) delete s.devices[d];
       for (const o of Object.keys(s.vaults || {})) if (o !== OWNER && now - s.vaults[o].at > 180 * DAY && !Object.values(s.devices).some(d => d.who === o)) { delete s.vaults[o]; await this.store.delete(vaultFor(o)); }
       s.swept = now; await this.store.put("s", s);

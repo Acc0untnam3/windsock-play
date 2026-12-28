@@ -11,6 +11,7 @@ A small Cloudflare Worker. Cloudflare deploys it from `wrangler.jsonc` in the to
 - To add another of the owner's devices, enter the recovery code from Backup and sync on it.
 - It stops at 390 units a month, just under the free allowance.
 - An airport's departure or arrival board, used to find another flight, costs 2 units for 12 hours. It is only fetched when someone taps for it, and is shared for 20 minutes.
+- The list of places an airport flies to, used by Explore, costs 6 units and is kept for 30 days for everyone.
 - Answers are kept for a short while, longer when the flight is far off, so two phones or a repeat look don't use units twice.
 - To disconnect every device, add or change a variable called `DEVICES_RESET`. The next device to connect becomes the owner's, so open Windsock on it straight away.
 
