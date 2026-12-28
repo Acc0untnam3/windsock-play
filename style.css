@@ -10,7 +10,7 @@ button,input,textarea{font:inherit;color:inherit}button,.btn{min-height:46px;bor
 header{position:absolute;inset:0 0 auto;display:flex;align-items:center;gap:8px;padding:max(12px,env(safe-area-inset-top)) 14px 34px;color:#fff;background:linear-gradient(#06182acc,#06182a00);pointer-events:none}header>*{pointer-events:auto}header h1{font-size:23px;margin-right:auto;text-shadow:0 1px 6px #06182a}header>svg{width:30px;flex:none}
 .round{width:44px;height:44px;min-height:44px;padding:0;border-radius:50%;background:#0b2238d9;color:#fff;display:grid;place-items:center}
 #laybox{position:absolute;right:14px;top:calc(max(12px,env(safe-area-inset-top)) + 52px);background:#0b2238f2;border-radius:14px;padding:6px;display:grid;gap:2px;z-index:3}#laybox button{background:none;color:#fff;text-align:left;padding-left:40px;position:relative}#laybox button::before{content:"";position:absolute;left:12px;top:14px;width:18px;height:18px;border-radius:5px;border:2px solid #8fb0c9}#laybox [aria-pressed=true]::before{background:var(--hot);border-color:var(--hot)}
-#raintime{position:absolute;left:14px;bottom:34px;color:#fff;font-size:13px;font-weight:600;background:#0b2238cc;border-radius:8px;padding:2px 8px}#raintime:empty{display:none}.big #raintime{bottom:calc(92px + env(safe-area-inset-bottom))}
+
 .maplibregl-ctrl-bottom-right{bottom:24px!important;z-index:1!important}.big .maplibregl-ctrl-bottom-right{bottom:calc(84px + env(safe-area-inset-bottom))!important}.maplibregl-ctrl-attrib{border-top:0!important;margin:0 10px 10px!important}.maplibregl-ctrl-attrib-button{min-height:24px!important;padding:0!important}.maplibregl-ctrl-attrib{font:12px Geist,-apple-system,Arial,sans-serif!important;max-width:70vw}.maplibregl-ctrl-attrib a{color:#123!important}
 .ap{display:grid;justify-items:center;pointer-events:none}.ap i{width:14px;height:14px;border-radius:50%;background:#fff;border:4px solid var(--hot);box-shadow:0 0 0 2px #06182a80}.ap b{position:absolute;bottom:18px;font:700 16px Geist,-apple-system,Arial,sans-serif;color:#fff;background:#06182ad9;border-radius:6px;padding:1px 7px}.ap.sm i{width:8px;height:8px;border-width:2px}.wxm{background:#0b2238e0;border-radius:50%;width:32px;height:32px;display:grid;place-items:center;pointer-events:none}.wxm.bad{box-shadow:0 0 0 2px #ffc933}.wxm .ic{width:22px}.pl{pointer-events:none;filter:drop-shadow(0 2px 3px #0009)}.maplabel{font:700 17px Geist,-apple-system,Arial,sans-serif;fill:#fff;stroke:#06182a;stroke-width:4px;paint-order:stroke}
 #sheet{position:relative;z-index:1;margin-top:-22px;background:var(--bg);border-radius:22px 22px 0 0;padding:22px 18px calc(110px + env(safe-area-inset-bottom));min-height:55vh}#tip:not(:empty){margin-top:20px;padding:12px 14px;background:var(--soft);border-radius:12px}
@@ -117,8 +117,8 @@ dialog h2,form h2{font:700 30px/1.05 Board,Geist,sans-serif;letter-spacing:0}
 #sheet{position:fixed;inset:60px 0 0;margin:0;padding:0;min-height:0;display:flex;flex-direction:column;background:var(--page);border-radius:22px 22px 0 0;box-shadow:0 -4px 24px #04101d59;will-change:transform}#sheet.ease{transition:transform .34s cubic-bezier(.2,.9,.3,1)}
 #grab{display:grid;place-items:center;height:22px;flex:none;cursor:grab;touch-action:none;position:relative}#grab::before{content:"";width:40px;height:5px;border-radius:3px;background:light-dark(#a9b9c8,#4a6681)}#grab::after{content:"";position:absolute;inset:-12px 25% -4px}
 #scroll{flex:1;min-height:0;overflow:hidden;padding:0 14px calc(104px + env(safe-area-inset-bottom));overscroll-behavior:contain;-webkit-overflow-scrolling:touch;touch-action:none}#sheet.high #scroll{overflow-y:auto;touch-action:pan-y}
-.maplibregl-ctrl-bottom-right{bottom:var(--cover,0)!important;transition:bottom .3s}#raintime{bottom:calc(var(--cover,0px) + 10px)}}
-.big #raintime{bottom:calc(92px + env(safe-area-inset-bottom))}
+.maplibregl-ctrl-bottom-right{bottom:var(--cover,0)!important;transition:bottom .3s}}
+
 .tk{background:none;padding:0;margin:0 -4px 14px}.tk1.hero{margin:0;border-radius:18px 18px 0 0;padding:14px 18px 16px}.tk2{position:relative;background:var(--bg);border-radius:0 0 18px 18px;padding:14px 18px 18px;border-top:2px dashed var(--page)}.tk2::before,.tk2::after{content:"";position:absolute;top:-11px;width:20px;height:20px;border-radius:50%;background:var(--page)}.tk2::before{left:-10px}.tk2::after{right:-10px}
 .tk .who{font-size:15px}.tk .hd{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:baseline;gap:0 14px;margin-top:8px}.tk .hd h2{grid-column:1/3;grid-row:2;margin:4px 0 0}.tk .hd .two1{display:contents}.tk .two1>span{font-size:15px;grid-row:1}.tk .hd .route{grid-row:1;grid-column:2;text-align:right;font-size:15px;color:var(--dim)}.tk .hd h2:not(.two1)+.route{grid-column:1/3;text-align:left}.tk .two1>b{grid-column:1/3;grid-row:2}
 .tk .lead .flaps{font-size:min(50px,calc((100vw - 76px)/var(--n)));margin:5px 0 0}.tk .lead{font-size:clamp(32px,9vw,42px)}.tk .two1>b:not(.flaps){font-size:58px}
@@ -133,3 +133,11 @@ dialog h2,form h2{font:700 30px/1.05 Board,Geist,sans-serif;letter-spacing:0}
 .tk .who .back{margin:-10px -4px -10px -12px;width:38px;min-height:44px;padding:0;display:grid;place-items:center;flex:none}.tk .who:has(.back){justify-content:flex-start;gap:8px}.tk .who:has(.back) .pill{margin-left:auto}
 .heromark{width:72px;margin:4px 0 0 -3px}
 #grab:focus-visible{outline:none}#grab:focus-visible::before{outline:3px solid var(--hot);outline-offset:3px}
+
+/* ---- version 27: iPhone Home Screen quirks.
+   Installed with the page under the status bar, iOS first makes the app shorter than the screen by the status bar's height, and only
+   grows it if the page itself is that tall. Anything still left over takes the tab bar's colour.
+   iOS also blurs the top of the app unless a solid, fixed, full-width strip is there. */
+#topedge{display:none}
+@media(display-mode:standalone) and (max-width:899px){html,body{background:light-dark(#fff,#0c1d2f)}html{height:auto;overflow:visible;min-height:100%;min-height:min(100lvh,calc(100% + env(safe-area-inset-top,0px)))}body{height:auto;min-height:inherit;overflow:visible;touch-action:none}
+@supports(-webkit-touch-callout:none){#topedge{display:block;position:fixed;inset:0 0 auto;height:12px;background:#06182a;z-index:7;pointer-events:none}header{background:linear-gradient(#06182a 12px,#06182acc 40px,#06182a00)}}}
