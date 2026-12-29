@@ -4,19 +4,21 @@
 import { M, H, read, see, times, tell, plan } from "./flight.js";
 import { SITE, shared } from "./positions.js";
 import { encryptPush, newVapid, vapidHeader } from "./push.js";
-const MAX = 10, GUESTS = 40, CAP = 390, POOL = 150, EACH = 100, SPARE = 30, GAP = 1200, DAY = 24 * H, BIG = 1_500_000, SMALL = 500_000;
+const MAX = 10, GUESTS = 40, CAP = 390, POOL = 150, EACH = 100, SPARE = 30, GAP = 1200, DAY = 24 * H, STAY = 6 * DAY, SWEEP = 12 * H, BIG = 1_500_000, SMALL = 500_000;
 const OWNER = "o", keyFor = (who, k) => who === OWNER ? k : `${k}@${who}`, vaultFor = who => who === OWNER ? "vault" : `vault:${who}`;
 const guestsUsed = s => Object.values(s.use || {}).reduce((a, b) => a + b, 0), total = s => Math.max(0, CAP - (s.units || 0));
 // Units left for one person. The owner can use everything; guests stop well before the owner runs out
 const leftFor = (s, who) => who === OWNER ? total(s) : Math.max(0, Math.min(EACH - (s.use?.[who] || 0), POOL - guestsUsed(s), total(s) - SPARE));
 // Paths it may ask for: what each costs, and how long an answer stays good for every device. A check made by hand asks for a newer one.
+// The data service allows its answers to be kept for 7 days at most. They are shared for up to 6 (STAY) and
+// cleared twice a day (SWEEP), so nothing reaches the limit even when no flight is being watched.
 const RULES = [
   [/^\/flights\/number\/([A-Za-z0-9 ]{2,9})\/(\d{4}-\d\d-\d\d)$/, 2, "dateLocalRole=Departure&withLocation=true", 0, 2 * M],
   [/^\/flights\/reg\/[A-Za-z0-9-]{2,10}\/\d{4}-\d\d-\d\d$/, 2, "dateLocalRole=Both", 60 * M, 12 * M],
-  [/^\/aircrafts\/reg\/[A-Za-z0-9-]{2,10}$/, 1, "", 60 * DAY, 60 * DAY],
-  [/^\/flights\/[A-Za-z0-9 ]{2,9}\/delays$/, 6, "", 20 * DAY, 20 * DAY],
+  [/^\/aircrafts\/reg\/[A-Za-z0-9-]{2,10}$/, 1, "", STAY, STAY],
+  [/^\/flights\/[A-Za-z0-9 ]{2,9}\/delays$/, 6, "", STAY, STAY],
   [/^\/airports\/iata\/[A-Z]{3}\/delays$/, 6, "", 2 * H, H],
-  [/^\/airports\/iata\/[A-Z]{3}\/stats\/routes\/daily$/, 6, "", 30 * DAY, 30 * DAY, routes],
+  [/^\/airports\/iata\/[A-Z]{3}\/stats\/routes\/daily$/, 6, "", STAY, STAY, routes],
   [/^\/flights\/airports\/iata\/[A-Z]{3}\/\d{4}-\d\d-\d\dT\d\d:\d\d\/\d{4}-\d\d-\d\dT\d\d:\d\d\?direction=(Departure|Arrival)$/, 2, "withLeg=true&withCancelled=true&withCodeshared=false&withCargo=false&withPrivate=false&withLocation=false", 20 * M, 5 * M, slim],
 ];
 // A big airport's board runs to megabytes. Keep only what the app reads
@@ -71,6 +73,7 @@ export class Desk {
       me = s.devices[id] = { at: now, seen: now, who: first ? OWNER : id.slice(0, 16) };
       await this.store.put("s", s);
     } else if (now - me.seen > DAY) { me.seen = now; await this.store.put("s", s); }
+    if (now - (s.swept || 0) > DAY) await this.tidy(now + 1000); // overdue for a clear-out
     const who = me.who, owner = who === OWNER;
     if (!owner && s.closed) return say({ code: "guests" }, 403);
     const about = () => ({ left: leftFor(s, who), cap: owner ? CAP : EACH, owner, devices: Object.values(s.devices).filter(d => d.who === who).length, ...owner ? { guests: people(), guestUnits: guestsUsed(s), guestCap: POOL, closed: !!s.closed } : {} });
@@ -122,7 +125,7 @@ export class Desk {
     const none = r.status === 204 || r.status === 404;
     if (none || !r.ok) { await r.body?.cancel(); if (!none) return say({ code: "down", n: r.status }, 502); }
     const c = { at: Date.now(), t: none ? "null" : trim ? trim(await r.text()) : await r.text() };
-    if (c.t.length < BIG) await this.store.put("c:" + path, c);
+    if (c.t.length < BIG) { await this.store.put("c:" + path, c); await this.tidy(Date.now() + SWEEP); }
     if (!keep) await this.learn(re.exec(path), c.t);
     return give(c);
   }
@@ -142,7 +145,25 @@ export class Desk {
 
   // ---- watching flights
   async flights() { return (await this.store.get("w")) || {}; }
-  async wake(at) { const now = await this.store.getAlarm(); if (now == null || at < now) await this.store.setAlarm(at); }
+  async wake(at) {
+    const now = await this.store.getAlarm(), due = await this.store.get("due");
+    if (now == null || at < now) { await this.store.setAlarm(at); await this.store.delete("due"); }
+    else if (due && at < due) await this.store.put("due", at);
+  }
+  // Waking only to clear old answers. "due" remembers when flights next need a look, so this never spends one of their checks early
+  async tidy(at) {
+    const now = await this.store.getAlarm();
+    if (now != null && now <= at) return;
+    if (now != null && !await this.store.get("due")) await this.store.put("due", now);
+    await this.store.setAlarm(at);
+  }
+  async sweep(s, now) {
+    if (now - (s.swept || 0) <= SWEEP - H) return;
+    for (const [k, c] of await this.store.list({ prefix: "c:" })) if (now - c.at > (/^c:\/(aircrafts|flights\/[^/]+\/delays|airports\/iata\/[A-Z]+\/stats)/.test(k) ? STAY : 3 * DAY)) await this.store.delete(k);
+    for (const [d, x] of Object.entries(s.devices || {})) if (x.who !== OWNER && now - x.seen > (s.vaults[x.who] ? 180 : 45) * DAY) delete s.devices[d];
+    for (const o of Object.keys(s.vaults || {})) if (o !== OWNER && now - s.vaults[o].at > 180 * DAY && !Object.values(s.devices).some(d => d.who === o)) { delete s.vaults[o]; await this.store.delete(vaultFor(o)); }
+    s.swept = now; await this.store.put("s", s);
+  }
   async watch(s, id, who, b) {
     const n = v => typeof v === "number" && isFinite(v) ? v : NaN, place = q => { const o = { lat: n(q?.lat), lon: n(q?.lon), tz: String(q?.tz).slice(0, 40), city: String(q?.city || "").slice(0, 60) }; new Intl.DateTimeFormat("en-GB", { timeZone: o.tz }); if (isNaN(o.lat + o.lon)) throw 0; return o; };
     const all = await this.flights(), keep = new Set(), subs = (await this.store.get("subs")) || {}, shares = Object.values((await this.store.get("shares")) || {}).map(x => x.k);
@@ -162,6 +183,8 @@ export class Desk {
   }
   async tick() {
     const { key, s } = await this.load(), all = await this.flights(), subs = (await this.store.get("subs")) || {}, shares = (await this.store.get("shares")) || {}, now = Date.now();
+    const due = await this.store.get("due");
+    if (due && now < due) { await this.sweep(s, now); await this.store.setAlarm(Math.min(due, now + SWEEP)); return; }
     let next = now + 20 * DAY;
     const id = w => keyFor(w.who || OWNER, w.k), live = Object.values(all).sort((x, y) => ((x.who || OWNER) !== OWNER) - ((y.who || OWNER) !== OWNER)); // the owner's checks also answer for guests on the same flight
     const wanted = w => !(s.closed && (w.who || OWNER) !== OWNER) && (w.by.some(d => subs[d] && s.devices?.[d]) || Object.values(shares).some(x => x.k === id(w)));
@@ -180,14 +203,11 @@ export class Desk {
       await this.alert(w, all, subs, s, Date.now(), shares);
       p = plan(w, Date.now(), leftFor(s, who), share(who)); next = Math.min(next, p.over ? now + 10 * M : p.next);
     }
-    if (now - (s.swept || 0) > DAY) { // yesterday's answers aren't needed again
-      for (const [k, c] of await this.store.list({ prefix: "c:" })) if (now - c.at > (/^c:\/(aircrafts|flights\/[^/]+\/delays|airports\/iata\/[A-Z]+\/stats)/.test(k) ? 60 : 3) * DAY) await this.store.delete(k);
-      for (const [d, x] of Object.entries(s.devices || {})) if (x.who !== OWNER && now - x.seen > (s.vaults[x.who] ? 180 : 45) * DAY) delete s.devices[d];
-      for (const o of Object.keys(s.vaults || {})) if (o !== OWNER && now - s.vaults[o].at > 180 * DAY && !Object.values(s.devices).some(d => d.who === o)) { delete s.vaults[o]; await this.store.delete(vaultFor(o)); }
-      s.swept = now; await this.store.put("s", s);
-    }
+    await this.sweep(s, now);
     await this.store.put("w", all); await this.store.put("shares", shares); await this.store.put("subs", subs);
-    if (live.some(wanted)) await this.store.setAlarm(Math.max(Date.now() + 30_000, next));
+    await this.store.delete("due");
+    if (live.some(wanted)) { await this.store.setAlarm(Math.max(Date.now() + 30_000, next)); await this.tidy(now + SWEEP); }
+    else if ((await this.store.list({ prefix: "c:" })).size) await this.tidy(now + SWEEP);
   }
   async look(w) {
     const r = await shared(w.s.reg, this.env).catch(() => null), a = r?.ac?.[0], now = Date.now();
