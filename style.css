@@ -116,7 +116,7 @@ dialog h2,form h2{font:700 30px/1.05 Board,Geist,sans-serif;letter-spacing:0}
 @media(max-width:899px){html,body{height:100%;overflow:hidden;overscroll-behavior:none}#mapbox,.open #mapbox{position:fixed;inset:0;height:auto;min-height:0}
 #sheet{position:fixed;inset:60px 0 0;margin:0;padding:0;min-height:0;display:flex;flex-direction:column;background:var(--page);border-radius:22px 22px 0 0;box-shadow:0 -4px 24px #04101d59;will-change:transform}#sheet.ease{transition:transform .34s cubic-bezier(.2,.9,.3,1)}
 #grab{display:grid;place-items:center;height:22px;flex:none;cursor:grab;touch-action:none;position:relative}#grab::before{content:"";width:40px;height:5px;border-radius:3px;background:light-dark(#a9b9c8,#4a6681)}#grab::after{content:"";position:absolute;inset:-12px 25% -4px}
-#scroll{flex:1;min-height:0;overflow:hidden;padding:0 14px calc(104px + env(safe-area-inset-bottom));overscroll-behavior:contain;-webkit-overflow-scrolling:touch;touch-action:none}#sheet.high #scroll{overflow-y:auto;touch-action:pan-y}
+#scroll{flex:1;min-height:0;overflow:hidden;padding:0 14px calc(104px + env(safe-area-inset-bottom));overscroll-behavior:contain;-webkit-overflow-scrolling:touch;touch-action:pan-x}#sheet.high #scroll{overflow-y:auto;overflow-x:hidden;touch-action:pan-x pan-y}
 .maplibregl-ctrl-bottom-right{bottom:var(--cover,0)!important;transition:bottom .3s}}
 
 .tk{background:none;padding:0;margin:0 -4px 14px}.tk1.hero{margin:0;border-radius:18px 18px 0 0;padding:14px 18px 16px}.tk2{position:relative;background:var(--bg);border-radius:0 0 18px 18px;padding:14px 18px 18px;border-top:2px dashed var(--page)}.tk2::before,.tk2::after{content:"";position:absolute;top:-11px;width:20px;height:20px;border-radius:50%;background:var(--page)}.tk2::before{left:-10px}.tk2::after{right:-10px}
@@ -140,7 +140,7 @@ dialog h2,form h2{font:700 30px/1.05 Board,Geist,sans-serif;letter-spacing:0}
    iOS also blurs the top of the app, tinted with the page colour (so keep that dark), unless a solid, fixed, full-width strip is there.
    Installs from before this version can't avoid the blur, so their buttons sit just below it. */
 #topedge{display:none}
-@media(display-mode:standalone) and (max-width:899px){html,body{background:#06182a}html{height:auto;overflow:visible;min-height:100%;min-height:min(100lvh,calc(100% + env(safe-area-inset-top,0px)))}body{height:auto;min-height:inherit;overflow:visible;touch-action:none}
+@media(display-mode:standalone) and (max-width:899px){html,body{background:#06182a}html{height:auto;overflow:visible;min-height:100%;min-height:min(100lvh,calc(100% + env(safe-area-inset-top,0px)))}body{height:auto;min-height:inherit;overflow:visible;touch-action:pan-x pan-y}
 @supports(-webkit-touch-callout:none){#topedge{display:block;position:fixed;inset:0 0 auto;height:12px;background:#06182a;z-index:7;pointer-events:none}header{background:linear-gradient(#06182a 12px,#06182acc 40px,#06182a00);padding-top:max(12px,min(10*env(safe-area-inset-top,0px),env(safe-area-inset-top,0px) + 38px))}}}
 
 /* ---- version 29: in-flight map, boarding pass, compensation, days abroad, following */
@@ -174,3 +174,7 @@ nav{grid-template-columns:repeat(4,1fr)}
 .ap.pin{pointer-events:auto;cursor:pointer}.ap.pin::before{content:"";position:absolute;inset:-14px}.ap.pin.sm i{width:10px;height:10px;border-width:3px;background:#ffd9c9}
 #exbody fieldset{margin-top:18px}#exsug{margin:-4px 0 14px}#exbody .chipset button{min-height:44px}.mons button{min-width:56px}.exgo{position:sticky;bottom:0;background:var(--page);padding:12px 0 4px;margin-bottom:0!important}.exgo .main{flex:1}
 .ap.pin b{white-space:nowrap}#exform h2:focus{outline:0}@media(max-width:350px){.exq{grid-template-columns:1.2fr 1fr .9fr}.hero .exq button{padding:9px 9px}.exq b{font-size:17px}}
+/* ---- version 35: smoother Explore */
+.vibes{overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch}.vibes button,.spot,.step button{transition:background-color .12s,transform .12s}.spot:active{background:var(--soft)}.vibes button:active,.step button:active{transform:scale(.96)}
+.in-r{animation:inr .2s cubic-bezier(.2,.8,.3,1)}.in-l{animation:inl .2s cubic-bezier(.2,.8,.3,1)}@keyframes inr{from{transform:translateX(26px);opacity:.35}}@keyframes inl{from{transform:translateX(-26px);opacity:.35}}@media(prefers-reduced-motion:reduce){.in-r,.in-l{animation:none}}
+.step{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:10px;align-items:center;margin-top:16px;font-size:14px}.step button{display:flex;align-items:center;gap:7px;min-width:0;min-height:44px;padding:8px 12px}.step button:last-child{justify-content:flex-end}.step b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:560}.step i{font:400 24px/1 Geist,sans-serif;margin-top:-4px}.step button:disabled{opacity:.4}
