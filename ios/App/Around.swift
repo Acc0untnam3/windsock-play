@@ -17,6 +17,7 @@ import UIKit
         map = m
         timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.ask() } }
         DispatchQueue.global(qos: .utility).async {
+            _ = Routes.shared
             guard let u = Bundle.main.url(forResource: "gates", withExtension: "csv", subdirectory: "Web"), let t = try? String(contentsOf: u, encoding: .utf8) else { return }
             var d: [Int: [(CLLocationCoordinate2D, String)]] = [:]
             for l in t.split(whereSeparator: \.isNewline) {
@@ -63,7 +64,7 @@ import UIKit
         guard v != nil || picked != nil else { return }
         // Little moves wait for the next turn
         let km = v?.1 ?? 999, gap = now.timeIntervalSince(last)
-        if busy || now < quiet || gap < (moved ? 2 : km < 20 ? 5.5 : 9.5) { return }
+        if busy || now < quiet || gap < (moved ? 2 : km < 20 ? 6.5 : 9.5) { return }
         if moved, let v, MKMapPoint(v.0).distance(to: where_) < km * 250, gap < 9.5 { return }
         busy = true; last = now
         // Zoomed right out with a plane chosen, only that one is followed
@@ -125,23 +126,14 @@ import UIKit
     // MARK: where the chosen plane came from and is going
     func pick(_ j: Jet) {
         picked = j; drawWay()
-        guard j.route == nil, let n = j.plane.flight, n.range(of: "^[A-Z]{3}[0-9]", options: .regularExpression) != nil, let s = n.addingPercentEncoding(withAllowedCharacters: .alphanumerics) else {
-            if j.route == nil { j.route = .none(); (map?.view(for: j) as? JetView)?.draw(j) }
-            return
-        }
-        let c = j.coordinate
-        Task { [weak self] in
-            let (code, data) = await Self.get(String(format: "/api/0/route/%@/%.3f/%.3f", locale: Locale(identifier: "en_US_POSIX"), s, c.latitude, c.longitude))
-            let r = code == 200 ? try? JSONDecoder().decode(Route.self, from: data) : nil
-            #if DEBUG
-            print("planes: route", s, code, r?.codes ?? "none", r?.plausible ?? false)
-            #endif
-            guard let self else { return }
-            // Only a route that passes near the plane is believed
-            j.route = r.flatMap { $0.plausible == true && ($0.stops?.count ?? 0) > 1 ? $0.leg(j.coordinate) : nil } ?? .none()
-            (self.map?.view(for: j) as? JetView)?.draw(j)
-            TouchWindow.whenClear("way") { [weak self] in if self?.picked === j { self?.drawWay() } }
-        }
+        guard j.route == nil else { return }
+        // Only a route that passes near the plane is believed
+        j.route = j.plane.flight.flatMap { Routes.shared.find($0, near: j.coordinate) } ?? Route(stops: [])
+        #if DEBUG
+        print("planes: route", j.plane.flight ?? "-", j.route!.stops.map(\.words))
+        #endif
+        (map?.view(for: j) as? JetView)?.draw(j)
+        drawWay()
     }
     func drop(_ j: Jet) { if picked === j { picked = nil; TouchWindow.whenClear("way") { [weak self] in self?.drawWay() } } }
     private func drawWay() {
@@ -151,9 +143,9 @@ import UIKit
         guard let j = picked, l.count == 2 else { map.removeAnnotations(ends); ends = []; return }
         for (k, a, b) in [("came", l[0].at, j.coordinate), ("goes", j.coordinate, l[1].at)] { var c = [a, b]; let p = MKGeodesicPolyline(coordinates: &c, count: 2); p.title = k; way.append(p) }
         map.addOverlays(way, level: .aboveRoads)
-        if ends.map(\.title) != l.map({ $0.iata ?? $0.icao }) {
+        if ends.map(\.title) != l.map({ $0.code }) {
             map.removeAnnotations(ends)
-            ends = l.map { Mark($0.at, .pin(.init(at: [$0.lon, $0.lat], t: $0.iata ?? $0.icao ?? "", n: nil, kind: "near"))) }
+            ends = l.map { Mark($0.at, .pin(.init(at: [$0.at.longitude, $0.at.latitude], t: $0.code, n: nil, kind: "near"))) }
             map.addAnnotations(ends)
         }
     }
@@ -184,30 +176,52 @@ private final class Turn: NSObject {
     @objc func go() { MainActor.assumeIsolated { to?.fly() } }
 }
 private struct Answer: Decodable { var ac: [Plane]? }
-/// The airports a flight number usually goes between, from Virtual Radar Server's open data
-struct Route: Decodable {
-    struct Stop: Decodable {
-        let lat: Double
-        let lon: Double
-        let iata: String?
-        let icao: String?
-        let location: String?
-        let name: String?
-        var at: CLLocationCoordinate2D { .init(latitude: lat, longitude: lon) }
-        var words: String { let p = (location?.isEmpty == false ? location : name) ?? "", c = iata ?? icao ?? ""; return p.isEmpty ? c : "\(p) (\(c))" }
+/// The leg a plane is on. Empty when it isn't known
+struct Route {
+    struct Stop {
+        let code: String
+        let city: String
+        let at: CLLocationCoordinate2D
+        var words: String { city.isEmpty ? code : "\(city) (\(code))" }
     }
-    let codes: String?
-    let stops: [Stop]?
-    let plausible: Bool?
-    init(codes: String?, stops: [Stop]?, plausible: Bool?) { self.codes = codes; self.stops = stops; self.plausible = plausible }
-    enum CodingKeys: String, CodingKey { case codes = "airport_codes", stops = "_airports", plausible }
-    static func none() -> Route { Route(codes: nil, stops: nil, plausible: nil) }
-    /// On a flight with a stop, the leg the plane is on now: the one it is least out of the way for
-    func leg(_ c: CLLocationCoordinate2D) -> Route {
-        guard let s = stops, s.count > 1 else { return .none() }
-        let p = MKMapPoint(c), extra = { (i: Int) -> Double in let a = MKMapPoint(s[i].at), b = MKMapPoint(s[i + 1].at); return a.distance(to: p) + p.distance(to: b) - a.distance(to: b) }
-        let i = (0..<(s.count - 1)).min { extra($0) < extra($1) } ?? 0
-        return Route(codes: codes, stops: [s[i], s[i + 1]], plausible: true)
+    let stops: [Stop]
+}
+/// Where flights usually go, by callsign, from Virtual Radar Server's open data. It is kept inside the app, so it works in the air
+final class Routes {
+    static let shared = Routes()
+    private let list: Data, ports: [String: Route.Stop]
+    private init() {
+        func file(_ n: String) -> Data { Bundle.main.url(forResource: n, withExtension: "txt", subdirectory: "Web").flatMap { try? Data(contentsOf: $0, options: .mappedIfSafe) } ?? Data() }
+        list = file("routes")
+        var d: [String: Route.Stop] = [:]
+        for l in String(decoding: file("stops"), as: UTF8.self).split(separator: "\n") {
+            let p = l.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
+            if p.count == 5, let a = Double(p[3]), let o = Double(p[4]) { d[p[0]] = Route.Stop(code: p[1].isEmpty ? p[0] : p[1], city: p[2], at: .init(latitude: a, longitude: o)) }
+        }
+        ports = d
+    }
+    /// The lines are in order, so halve the list until the right one is left
+    private func line(_ k: String) -> String? {
+        let want = Array((k + ",").utf8)
+        return list.withUnsafeBytes { (b: UnsafeRawBufferPointer) -> String? in
+            var lo = 0, hi = b.count
+            while lo < hi {
+                var s = (lo + hi) / 2; while s > lo, b[s - 1] != 10 { s -= 1 }
+                var e = s; while e < hi, b[e] != 10 { e += 1 }
+                let row = b[s..<e]
+                if row.starts(with: want) { return String(decoding: row.dropFirst(want.count), as: UTF8.self) }
+                if row.lexicographicallyPrecedes(want) { lo = min(e + 1, hi) } else { hi = s }
+            }
+            return nil
+        }
+    }
+    func find(_ callsign: String, near c: CLLocationCoordinate2D) -> Route? {
+        guard let s = line(callsign)?.split(separator: "-").compactMap({ ports[String($0)] }), s.count > 1 else { return nil }
+        func km(_ a: CLLocationCoordinate2D, _ b: CLLocationCoordinate2D) -> Double { CLLocation(latitude: a.latitude, longitude: a.longitude).distance(from: CLLocation(latitude: b.latitude, longitude: b.longitude)) / 1000 }
+        // On a flight with a stop, the leg it is least out of the way for
+        let legs = (0..<(s.count - 1)).map { i -> (Double, Double, Int) in let l = km(s[i].at, s[i + 1].at); return (km(s[i].at, c) + km(c, s[i + 1].at) - l, l, i) }
+        guard let (extra, length, i) = legs.min(by: { $0.0 < $1.0 }), extra < 120 + length * 0.25 else { return nil }
+        return Route(stops: [s[i], s[i + 1]])
     }
 }
 final class Plane: Decodable {
@@ -285,7 +299,7 @@ final class JetView: MKAnnotationView {
     func draw(_ j: Jet) {
         let p = j.plane, z = p.size
         icon.image = Self.picture(z, p.down); zPriority = .init(Float(200 + z))
-        let l = j.route?.stops ?? [], way = l.count == 2 ? "From \(l[0].words)\nTo \(l[1].words)" : j.route == nil ? "Looking up its route\n " : "Route not known"
+        let l = j.route?.stops ?? [], way = l.count == 2 ? "From \(l[0].words)\nTo \(l[1].words)" : j.route == nil ? " \n " : "Route not known"
         note.text = way + "\n" + p.about
         icon.transform = CGAffineTransform(rotationAngle: ((p.down ? p.true_heading ?? p.track : p.track ?? p.true_heading) ?? 90) * .pi / 180 - .pi / 2)
         accessibilityLabel = "Plane \(p.name)"
