@@ -1,0 +1,53 @@
+# Builds the iPhone app on one of GitHub's Macs.
+# Changes under ios/ are compiled and drawn: pictures of the widgets and the app are kept with the run for 7 days.
+# Pushing the `testflight` branch also sends it to TestFlight, once the four Apple secrets are saved here.
+name: iPhone app
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, testflight]
+    paths: [ios/**, .github/workflows/iphone.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: iphone-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  look:
+    if: github.ref_name != 'testflight'
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - run: brew install xcodegen && ios/web.sh && cd ios && xcodegen generate
+      - name: Build for the simulator
+        run: |
+          set -o pipefail
+          xcodebuild -version
+          xcodebuild build -project ios/Windsock.xcodeproj -scheme Windsock -configuration Debug -destination 'platform=iOS Simulator,name=iPhone 17 Pro Max' \
+            -derivedDataPath "$RUNNER_TEMP/dd" > "$RUNNER_TEMP/build.log" 2>&1 || { grep -aE "error:" "$RUNNER_TEMP/build.log" | sort -u | head -60; tail -5 "$RUNNER_TEMP/build.log"; exit 1; }
+          grep -aE "warning:.*ios/(App|Shared|Widget)" "$RUNNER_TEMP/build.log" | sort -u | head -20 || true
+      - name: Draw it
+        run: |
+          set -eu
+          P='iPhone 17 Pro Max'; A=app.windsock.flights; mkdir -p pics
+          xcrun simctl boot "$P"; xcrun simctl bootstatus "$P" -b > /dev/null
+          xcrun simctl install "$P" "$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/Windsock.app"
+          xcrun simctl status_bar "$P" override --time 9:41 --batteryState charged --batteryLevel 100
+          F=$(python3 ios/sample.py)
+          xcrun simctl launch "$P" $A -draw -flights "$F"
+          D=$(xcrun simctl get_app_container "$P" $A data)/Documents
+          for i in $(seq 60); do [ -f "$D/done.txt" ] && break; sleep 2; done
+          cp "$D"/*.png pics/ || true
+          sleep 25; xcrun simctl io "$P" screenshot pics/app-1.png
+          xcrun simctl openurl "$P" "windsock-app://flight/a1" || true
+          sleep 12; xcrun simctl io "$P" screenshot pics/app-2.png
+          xcrun simctl spawn "$P" log show --last 3m --predicate 'process == "Windsock"' --style compact 2>/dev/null | grep -iE "fault|error|crash" | head -30 > pics/log.txt || true
+          ls pics
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: pictures, path: pics, retention-days: 7, if-no-files-found: ignore }

@@ -1,0 +1,144 @@
+import MapKit
+import UIKit
+
+/// Apple's satellite map with Windsock's routes, airports, weather and rain on it
+final class FlightMap: UIView, MKMapViewDelegate {
+    struct Scene: Decodable {
+        struct Line: Decodable, Hashable { var a: [Double], b: [Double], kind: String }
+        struct Pin: Decodable, Hashable { var at: [Double], t: String, n: String?, kind: String? }
+        struct Sky: Decodable, Hashable { var at: [Double], k: Int, day: Int? }
+        struct Plane: Decodable, Hashable { var at: [Double], rot: Double }
+        var lines: [Line], pins: [Pin], wx: [Sky], plane: Plane?, rain: String?, pad: [CGFloat], fit: [[Double]], key: String, follow: Double?
+    }
+    private let map = MKMapView()
+    private var now: Scene?, rain: MKTileOverlay?, placed = ""
+    var picked: ((String) -> Void)?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        map.frame = bounds; map.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        map.preferredConfiguration = MKImageryMapConfiguration(elevationStyle: .realistic)
+        map.delegate = self; map.isPitchEnabled = false; map.isRotateEnabled = false; map.showsCompass = false
+        map.register(Dot.self, forAnnotationViewWithReuseIdentifier: "dot")
+        addSubview(map)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    func show(_ s: Scene) {
+        let was = now; now = s
+        if s.lines != was?.lines {
+            map.removeOverlays(map.overlays.filter { $0 is Route })
+            for l in s.lines { var c = [pt(l.a), pt(l.b)]; let r = Route(coordinates: &c, count: 2); r.kind = l.kind; map.addOverlay(r, level: .aboveLabels) }
+        }
+        if s.rain != was?.rain {
+            if let rain { map.removeOverlay(rain) }
+            rain = nil
+            if let u = s.rain { let o = MKTileOverlay(urlTemplate: u); o.tileSize = CGSize(width: 512, height: 512); o.minimumZ = 0; o.maximumZ = 12; rain = o; map.insertOverlay(o, at: 0, level: .aboveRoads) }
+        }
+        if s.pins != was?.pins || s.wx != was?.wx || s.plane != was?.plane {
+            map.removeAnnotations(map.annotations)
+            map.addAnnotations(s.pins.map { Mark(pt($0.at), .pin($0)) } + s.wx.map { Mark(pt($0.at), .sky($0)) } + (s.plane.map { [Mark(pt($0.at), .plane($0))] } ?? []))
+        }
+        place(s)
+    }
+
+    /// Frame the route between the title and the card, again only when what is shown changes
+    private func place(_ s: Scene) {
+        let k = s.key + "\(s.pad)" + (s.follow == nil ? "" : "\(s.fit)")
+        guard k != placed, bounds.height > 0, !s.fit.isEmpty else { return }
+        let first = placed.isEmpty; placed = k
+        map.layoutMargins = UIEdgeInsets(top: s.pad[0], left: 0, bottom: s.pad[1], right: 0)
+        if s.follow != nil { return map.setCamera(MKMapCamera(lookingAtCenter: pt(s.fit[0]), fromDistance: 1_600_000, pitch: 0, heading: 0), animated: !first) }
+        // Along the curve of the route, which bows away from a straight line
+        var c = s.fit.map(pt); if c.count == 2 { let g = MKGeodesicPolyline(coordinates: &c, count: 2); c = (0..<g.pointCount).map { g.points()[$0].coordinate } }
+        let m = middle(c), far = c.map { arc(m, $0) }.max() ?? 0
+        if far > 2500 {
+            // Too far for a flat frame: turn the globe to it
+            map.setCamera(MKMapCamera(lookingAtCenter: CLLocationCoordinate2D(latitude: max(-45, min(50, m.latitude)), longitude: m.longitude), fromDistance: max(9_000_000, min(26_000_000, far * 4_200)), pitch: 0, heading: 0), animated: !first)
+        } else {
+            let r = c.reduce(MKMapRect.null) { $0.union(MKMapRect(origin: MKMapPoint($1), size: MKMapSize(width: 1, height: 1))) }
+            let least = 60_000 * MKMapPointsPerMeterAtLatitude(m.latitude), q = r.insetBy(dx: min(0, (r.width - least) / 2), dy: min(0, (r.height - least) / 2))
+            map.setVisibleMapRect(q, edgePadding: UIEdgeInsets(top: 48, left: 52, bottom: 32, right: 52), animated: !first)
+        }
+    }
+    private func pt(_ p: [Double]) -> CLLocationCoordinate2D { CLLocationCoordinate2D(latitude: p[1], longitude: p[0]) }
+    private func arc(_ a: CLLocationCoordinate2D, _ b: CLLocationCoordinate2D) -> Double { CLLocation(latitude: a.latitude, longitude: a.longitude).distance(from: CLLocation(latitude: b.latitude, longitude: b.longitude)) / 1000 }
+    private func middle(_ l: [CLLocationCoordinate2D]) -> CLLocationCoordinate2D {
+        var x = 0.0, y = 0.0, z = 0.0; let r = Double.pi / 180
+        for c in l { x += cos(c.latitude * r) * cos(c.longitude * r); y += cos(c.latitude * r) * sin(c.longitude * r); z += sin(c.latitude * r) }
+        return CLLocationCoordinate2D(latitude: atan2(z, hypot(x, y)) / r, longitude: atan2(y, x) / r)
+    }
+    override func layoutSubviews() { super.layoutSubviews(); if let now { place(now) } }
+
+    func mapView(_ m: MKMapView, rendererFor o: MKOverlay) -> MKOverlayRenderer {
+        if let t = o as? MKTileOverlay { let r = MKTileOverlayRenderer(tileOverlay: t); r.alpha = 0.7; return r }
+        guard let l = o as? Route else { return MKOverlayRenderer(overlay: o) }
+        let r = MKPolylineRenderer(polyline: l), hot = UIColor(red: 1, green: 92 / 255, blue: 38 / 255, alpha: 1)
+        r.lineCap = .round
+        switch l.kind {
+        case "main": r.strokeColor = hot; r.lineWidth = 5
+        case "air": r.strokeColor = .white; r.lineWidth = 3
+        case "flown": r.strokeColor = hot; r.lineWidth = 5
+        case "past": r.strokeColor = hot.withAlphaComponent(0.9); r.lineWidth = 2
+        default: r.strokeColor = UIColor(red: 1, green: 195 / 255, blue: 166 / 255, alpha: 0.8); r.lineWidth = 2
+        }
+        return r
+    }
+    func mapView(_ m: MKMapView, viewFor a: MKAnnotation) -> MKAnnotationView? {
+        guard let a = a as? Mark else { return nil }
+        let v = m.dequeueReusableAnnotationView(withIdentifier: "dot", for: a) as? Dot; v?.draw(a.what); return v
+    }
+    func mapView(_ m: MKMapView, didSelect v: MKAnnotationView) {
+        m.deselectAnnotation(v.annotation, animated: false)
+        if let a = v.annotation as? Mark, case .pin(let p) = a.what, let n = p.n { picked?(n) }
+    }
+}
+
+final class Route: MKGeodesicPolyline { var kind = "" }
+
+final class Mark: NSObject, MKAnnotation {
+    enum What { case pin(FlightMap.Scene.Pin), sky(FlightMap.Scene.Sky), plane(FlightMap.Scene.Plane) }
+    let coordinate: CLLocationCoordinate2D, what: What
+    init(_ c: CLLocationCoordinate2D, _ w: What) { coordinate = c; what = w }
+    var title: String? { if case .pin(let p) = what { return p.t.isEmpty ? nil : p.t }; return nil }
+}
+
+final class Dot: MKAnnotationView {
+    private let dot = UIView(), label = UILabel(), box = UIView(), icon = UIImageView()
+    override init(annotation: MKAnnotation?, reuseIdentifier: String?) {
+        super.init(annotation: annotation, reuseIdentifier: reuseIdentifier)
+        canShowCallout = false; for v in [dot, box, icon] { addSubview(v) }
+        box.addSubview(label); box.layer.cornerRadius = 7; box.backgroundColor = UIColor(red: 6 / 255, green: 24 / 255, blue: 42 / 255, alpha: 0.85)
+        label.textColor = .white; icon.contentMode = .scaleAspectFit
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    func draw(_ w: Mark.What) {
+        transform = .identity; icon.transform = .identity; backgroundColor = .clear; layer.cornerRadius = 0
+        let hot = UIColor(red: 1, green: 92 / 255, blue: 38 / 255, alpha: 1)
+        switch w {
+        case .pin(let p):
+            let spot = p.kind == "spot", pale = p.kind == "pale", z: CGFloat = pale ? 10 : 15
+            frame.size = CGSize(width: 30, height: 30); icon.isHidden = true; dot.isHidden = false
+            dot.frame = CGRect(x: 15 - z / 2, y: 15 - z / 2, width: z, height: z); dot.layer.cornerRadius = z / 2
+            dot.backgroundColor = pale ? UIColor(red: 1, green: 195 / 255, blue: 166 / 255, alpha: 0.95) : .white; dot.layer.borderColor = hot.cgColor; dot.layer.borderWidth = pale ? 2 : 4
+            box.isHidden = p.t.isEmpty
+            label.text = p.t; label.font = UIFont(name: "Geist-Regular", size: 15).map { UIFont(descriptor: $0.fontDescriptor.addingAttributes([.traits: [UIFontDescriptor.TraitKey.weight: UIFont.Weight.semibold]]), size: spot ? 13 : 15) } ?? .systemFont(ofSize: 15, weight: .semibold)
+            label.sizeToFit(); let s = label.bounds.size
+            box.frame = CGRect(x: 15 - (s.width + 14) / 2, y: 3 - s.height - 8, width: s.width + 14, height: s.height + 5); label.frame.origin = CGPoint(x: 7, y: 2.5)
+            displayPriority = spot ? .defaultLow : .required; collisionMode = .rectangle; zPriority = .init(pale ? 10 : 500)
+            isAccessibilityElement = !p.t.isEmpty; accessibilityLabel = p.t
+        case .sky(let s):
+            frame.size = CGSize(width: 34, height: 34); dot.isHidden = true; box.isHidden = true; icon.isHidden = false
+            backgroundColor = UIColor(red: 11 / 255, green: 34 / 255, blue: 56 / 255, alpha: 0.88); layer.cornerRadius = 17
+            icon.frame = bounds.insetBy(dx: 6, dy: 6)
+            icon.image = UIImage(systemName: symbol(.init(t: 0, k: s.k, day: s.day != 0)))?.applyingSymbolConfiguration(.preferringMulticolor())
+            displayPriority = .required; zPriority = .init(300)
+        case .plane(let p):
+            frame.size = CGSize(width: 44, height: 44); dot.isHidden = true; box.isHidden = true; icon.isHidden = false
+            icon.frame = bounds.insetBy(dx: 4, dy: 4); icon.image = UIImage(systemName: "airplane", withConfiguration: UIImage.SymbolConfiguration(pointSize: 30, weight: .bold))?.withTintColor(.white, renderingMode: .alwaysOriginal)
+            icon.layer.shadowColor = UIColor.black.cgColor; icon.layer.shadowOpacity = 0.7; icon.layer.shadowRadius = 3; icon.layer.shadowOffset = .zero
+            // The symbol points right, and headings count from north
+            icon.transform = CGAffineTransform(rotationAngle: (p.rot - 90) * .pi / 180); displayPriority = .required; zPriority = .init(900)
+        }
+    }
+}

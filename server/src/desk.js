@@ -1,7 +1,7 @@
 // Looks after the flight data key and its monthly allowance, the flights to watch for alerts, shared links,
 // and encrypted backups it can't read. Everyone who opens Windsock is connected as a guest, with a space of
 // their own (`who`). The owner's space is "o". Guests share a capped part of the allowance.
-import { M, H, read, see, times, tell, plan } from "./flight.js";
+import { M, H, read, see, times, tell, plan, leaveBy } from "./flight.js";
 import { SITE, shared } from "./positions.js";
 import { encryptPush, newVapid, vapidHeader } from "./push.js";
 const MAX = 10, GUESTS = 40, CAP = 390, POOL = 150, EACH = 100, SPARE = 30, GAP = 1200, DAY = 24 * H, STAY = 6 * DAY, SWEEP = 12 * H, BIG = 1_500_000, SMALL = 500_000;
@@ -80,6 +80,7 @@ export class Desk {
     if (u.pathname === "/link") return say(about());
     const p = u.pathname, body = async max => { const t = await req.text(); if (t.length > max) throw 0; return JSON.parse(t); };
     try {
+      if (p === "/now" && req.method === "GET") return await this.now(id);
       if (p === "/push") return await this.push(req, s, id, req.method === "POST" ? await body(4000) : null);
       if (p === "/guests" && req.method === "POST" && owner) { s.closed = (await body(100)).off ? 1 : 0; await this.store.put("s", s); await this.wake(now + 1000); return say(about()); }
       if (p === "/watch" && req.method === "POST") return await this.watch(s, id, who, await body(60_000));
@@ -175,9 +176,10 @@ export class Desk {
         conn: typeof f.conn?.k === "string" && n(f.conn.need) > 0 ? { k: f.conn.k.slice(0, 30), need: Math.min(400, f.conn.need) } : null });
       if (!w.s.reg && /^[A-Z0-9-]{3,10}$/.test(f.reg)) w.s.reg = f.reg;
       if (!w.by.includes(id)) w.by.push(id);
+      w.wid = [...(w.wid || []).filter(x => x !== id), ...b.widget ? [id] : []]; // has a widget showing its flights
       all[k] = w; keep.add(k);
     }
-    for (const k in all) { const w = all[k]; if (!keep.has(k)) w.by = w.by.filter(x => x !== id); if (!w.by.length && !shares.includes(k)) delete all[k]; }
+    for (const k in all) { const w = all[k]; if (!keep.has(k)) { w.by = w.by.filter(x => x !== id); w.wid = w.wid?.filter(x => x !== id); } if (!w.by.length && !shares.includes(k)) delete all[k]; }
     await this.store.put("w", all); await this.wake(Date.now() + 2000);
     return say({ watching: keep.size, alerts: !!subs[id] });
   }
@@ -187,7 +189,7 @@ export class Desk {
     if (due && now < due) { await this.sweep(s, now); await this.store.setAlarm(Math.min(due, now + SWEEP)); return; }
     let next = now + 20 * DAY;
     const id = w => keyFor(w.who || OWNER, w.k), live = Object.values(all).sort((x, y) => ((x.who || OWNER) !== OWNER) - ((y.who || OWNER) !== OWNER)); // the owner's checks also answer for guests on the same flight
-    const wanted = w => !(s.closed && (w.who || OWNER) !== OWNER) && (w.by.some(d => subs[d] && s.devices?.[d]) || Object.values(shares).some(x => x.k === id(w)));
+    const wanted = w => !(s.closed && (w.who || OWNER) !== OWNER) && (w.by.some(d => (subs[d] || w.wid?.includes(d)) && s.devices?.[d]) || Object.values(shares).some(x => x.k === id(w)));
     const share = o => live.filter(w => (w.who || OWNER) === o && wanted(w) && !w.s.on && new Date(w.sd).toISOString().slice(0, 7) === month()).length;
     for (const w of live) {
       if (!wanted(w)) continue;
@@ -271,9 +273,17 @@ export class Desk {
     const x = ((await this.store.get("shares")) || {})[t], w = x && (await this.flights())[x.k], now = Date.now();
     if (!w || w.s.on && now > w.s.on + 3 * H || now > w.sa + 18 * H) return say({ code: "gone" }, 404);
     if (w.s.reg && w.s.off && !w.s.on && now - (w.s.looked || 0) > 2 * M && now - (this.viewed || 0) > 20_000) { this.viewed = now; await this.wake(now); }
+    return say(this.about(w, now));
+  }
+  // The latest on this device's flights, for the widget. It reads what is known already, so it costs no units
+  async now(id) {
+    const now = Date.now(), l = Object.values(await this.flights()).filter(w => w.by.includes(id) && now < w.sa + 18 * H).sort((a, b) => a.sd - b.sd).slice(0, 6);
+    return say({ now, flights: l.map(w => ({ k: w.k, ...this.about(w, now), real: !!times(w, now).real, ag: w.s.ag, reg: w.s.reg, leave: leaveBy(w) })) });
+  }
+  about(w, now) {
     const v = times(w, now), s = w.s, p = s.pos && now - s.pos.at < 30 * M && v.phase !== "before" && v.phase !== "waiting" ? { lat: s.pos.lat, lon: s.pos.lon, track: s.pos.track, at: s.pos.at } : null;
     const place = (c, q) => ({ code: c, city: q.city, tz: q.tz, lat: q.lat, lon: q.lon });
-    return say({ num: w.num, air: s.air, from: place(w.from, w.a), to: place(w.to, w.b), sd: w.sd, sa: w.sa, d: v.d, e: v.e, phase: v.phase, guess: v.guess, off: s.off, on: s.on, dt: s.dt, dg: s.dg, at: s.at, belt: s.belt, pos: p, seen: Math.max(s.checked || 0, s.pos?.at || 0), now });
+    return { num: w.num, air: s.air, from: place(w.from, w.a), to: place(w.to, w.b), sd: w.sd, sa: w.sa, d: v.d, e: v.e, phase: v.phase, guess: v.guess, off: s.off, on: s.on, dt: s.dt, dg: s.dg, at: s.at, belt: s.belt, pos: p, seen: Math.max(s.checked || 0, s.pos?.at || 0), now };
   }
 
   // ---- backup: encrypted on the device, so this only ever holds unreadable text

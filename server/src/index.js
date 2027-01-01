@@ -1,5 +1,5 @@
 import { Desk } from "./desk.js";
-import { SITE, shared } from "./positions.js";
+import { APP, SITE, shared } from "./positions.js";
 import { forecast, winds } from "./weather.js";
 export { Desk };
 
@@ -11,12 +11,12 @@ const page = (title, text) => `<!doctype html><html lang="en"><meta charset="utf
 export default {
   async fetch(req, env = {}) {
     const u = new URL(req.url), origin = req.headers.get("origin");
-    const head = { "access-control-allow-origin": SITE, vary: "origin", "x-content-type-options": "nosniff", "cache-control": "no-store" };
+    const head = { "access-control-allow-origin": origin == APP ? APP : SITE, vary: "origin", "x-content-type-options": "nosniff", "cache-control": "no-store" };
     const json = (o, status = 200) => Response.json(o, { status, headers: head });
-    if (origin && origin != SITE) return json({ error: "This server only works with Windsock." }, 403);
+    if (origin && origin != SITE && origin != APP) return json({ error: "This server only works with Windsock." }, 403);
     if (req.method == "OPTIONS") return new Response(null, { status: 204, headers: { ...head, "access-control-allow-methods": "GET, POST, PUT", "access-control-allow-headers": "x-windsock-device, x-windsock-fresh, content-type", "access-control-max-age": "86400" } });
     const desk = env.DESK?.get(env.DESK.idFromName("owner"));
-    if (desk && /^\/(link|guests|follow|push|watch|share|vault|recover|s\/[0-9a-f]{32}|fd\/.+)$/.test(u.pathname)) {
+    if (desk && /^\/(link|now|guests|follow|push|watch|share|vault|recover|s\/[0-9a-f]{32}|fd\/.+)$/.test(u.pathname)) {
       const r = await desk.fetch(req), out = new Response(r.body, r);
       for (const [k, v] of Object.entries(head)) out.headers.set(k, v);
       out.headers.set("access-control-expose-headers", "x-windsock-left, x-windsock-age");
@@ -25,7 +25,7 @@ export default {
     if (req.method != "GET") return json({ error: "Only GET is supported." }, 405);
     const w = /^\/(wx\/(-?\d{1,2}(?:\.\d{1,2})?),(-?\d{1,3}(?:\.\d{1,2})?)|winds\/(\d{13}))$/.exec(u.pathname);
     if (w) {
-      if (origin != SITE) return json({ error: "This server only works with Windsock." }, 403);
+      if (origin != SITE && origin != APP) return json({ error: "This server only works with Windsock." }, 403);
       const now = Date.now(), t = +w[4];
       if (t ? t < now - 864e5 || t > now + 16 * 864e5 : Math.abs(w[2]) > 90 || Math.abs(w[3]) > 180) return json({ error: "Not found." }, 404);
       try {
