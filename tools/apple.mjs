@@ -41,7 +41,7 @@ try {
   }
   const app = (await api('/v1/apps?filter[bundleId]=app.windsock.flights')).data.find((a) => a.attributes.bundleId === 'app.windsock.flights');
   say('App Store Connect', app ? 'The app page exists' : 'No app page yet');
-  // Crashes that testers chose to send. Only the technical part is printed: nothing about who sent it
+  // The latest crashes that testers chose to send. Only the technical part is printed: nothing about who sent it
   if (app) {
     const l = (await api(`/v1/apps/${app.id}/betaFeedbackCrashSubmissions?limit=5&sort=-createdDate&fields[betaFeedbackCrashSubmissions]=createdDate,deviceModel,osVersion`)).data;
     say('Crashes sent', `${l.length}`);
