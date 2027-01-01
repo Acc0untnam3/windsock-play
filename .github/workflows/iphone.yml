@@ -59,7 +59,7 @@ jobs:
           xcrun simctl terminate "$P" $A || true
           xcrun simctl launch --stdout="$RUNNER_TEMP/out3" --stderr="$RUNNER_TEMP/err3" "$P" $A -roam
           for i in $(seq 110); do grep -q 'roam: done' "$RUNNER_TEMP/out3" && break; sleep 2; done; ok roaming
-          grep roam: "$RUNNER_TEMP/out3" | tail -100; tail -20 "$RUNNER_TEMP/err3"
+          grep -E "roam:|planes:" "$RUNNER_TEMP/out3" | tail -140; tail -20 "$RUNNER_TEMP/err3"
           xcrun simctl terminate "$P" $A || true
           TEST_RUNNER_FLIGHTS="$F" xcodebuild test -project ios/Windsock.xcodeproj -scheme Windsock -configuration Debug -destination "platform=iOS Simulator,name=$P" -derivedDataPath "$RUNNER_TEMP/dd" > "$RUNNER_TEMP/touch.log" 2>&1 && echo "touch: passed" || { echo "touch: FAILED"; BAD=1; }
           grep -aE "touch: done|error:|XCTAssert|crash" "$RUNNER_TEMP/touch.log" | sort -u | head -20
