@@ -1,6 +1,6 @@
 # Builds the iPhone app on one of GitHub's Macs.
 # Changes under ios/ are compiled and drawn: pictures of the widgets and the app are kept with the run for 7 days.
-# Pushing the `testflight` branch also sends it to TestFlight, once the four Apple secrets are saved here.
+# Pushing `main` to the `testflight` branch sends it to TestFlight. The push has to hold a change under ios/ or to this file.
 name: iPhone app
 
 on:
