@@ -50,7 +50,8 @@ jobs:
           sleep 25; xcrun simctl io "$P" screenshot pics/app-1.png; ok first
           xcrun simctl terminate "$P" $A || true
           xcrun simctl launch --stdout="$RUNNER_TEMP/out2" --stderr="$RUNNER_TEMP/err2" "$P" $A -open a1
-          sleep 20; xcrun simctl io "$P" screenshot pics/app-2.png; ok second
+          for i in $(seq 45); do grep -q 'page: call' "$RUNNER_TEMP/out2" && break; sleep 2; done
+          sleep 12; xcrun simctl io "$P" screenshot pics/app-2.png; ok second
           for f in out1 err1 out2 err2; do echo "--- $f"; cut -c1-500 "$RUNNER_TEMP/$f" | head -60; done
           python3 ios/crash.py "$R"
           ls pics

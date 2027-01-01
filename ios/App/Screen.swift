@@ -8,6 +8,7 @@ final class Screen: UIViewController, WKScriptMessageHandler, WKUIDelegate, WKNa
     private let map = FlightMap(), page = Glass(), files = Files()
     private var web: WKWebView { page.web }
     private var waiting: String?, ready = false
+    private let born = Date.now
 
     override var preferredStatusBarStyle: UIStatusBarStyle { .lightContent }
 
@@ -29,7 +30,14 @@ final class Screen: UIViewController, WKScriptMessageHandler, WKUIDelegate, WKNa
         #endif
         if let i = CommandLine.arguments.firstIndex(of: "-open"), CommandLine.arguments.count > i + 1 { waiting = CommandLine.arguments[i + 1] }
         web.load(URLRequest(url: URL(string: "windsock://app/index.html")!))
+        #if DEBUG
+        print("page: asked for")
+        #endif
     }
+    #if DEBUG
+    func webView(_ w: WKWebView, didFinish n: WKNavigation!) { print("page:", Int(Date.now.timeIntervalSince(born)), "loaded") }
+    func webView(_ w: WKWebView, didFailProvisionalNavigation n: WKNavigation!, withError e: Error) { print("page: failed", e) }
+    #endif
 
     func open(_ id: String) { if ready { call("open", id) } else { waiting = id } }
     /// Tell the page whether a widget is in use, so the server keeps its flights fresh
@@ -41,13 +49,17 @@ final class Screen: UIViewController, WKScriptMessageHandler, WKUIDelegate, WKNa
     }
     private func call(_ f: String, _ v: String) {
         guard let d = try? JSONEncoder().encode([v]), let s = String(data: d, encoding: .utf8) else { return }
-        web.evaluateJavaScript("windsock.\(f)(...\(s))")
+        web.evaluateJavaScript("windsock.\(f)(...\(s))") { _, e in
+            #if DEBUG
+            print("page: call", f, e.map { "\($0)" } ?? "ok")
+            #endif
+        }
     }
 
     func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) {
         guard m.frameInfo.isMainFrame, m.frameInfo.securityOrigin.protocol == "windsock", let b = m.body as? [String: String], let k = b["k"], let d = b["t"]?.data(using: .utf8) else { return }
         #if DEBUG
-        print("page:", k, k == "map" ? String(b["t"]!.prefix(300)) : "", "front:", UIApplication.shared.applicationState == .active)
+        print("page:", Int(Date.now.timeIntervalSince(born)), k, k == "map" ? String(b["t"]!.prefix(300)) : "", "front:", UIApplication.shared.applicationState == .active)
         #endif
         switch k {
         case "ready": ready = true; back(); if let w = waiting { waiting = nil; DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { self.call("open", w) } }

@@ -78,10 +78,10 @@ private struct Small: View {
                 let s = f.state(now)
                 HStack(spacing: 4) { Text(f.num).font(.geist(13, .semibold)).foregroundStyle(.white).lineLimit(1); Spacer(minLength: 2); Pill(text: s.0, mood: s.1, size: 10.5) }
                 Spacer(minLength: 2)
-                Count(f: f, now: now, size: 34)
+                Count(f: f, now: now, size: 31)
                 Spacer(minLength: 2)
-                if p == .air { Sock(p: f.progress(now)) } else { Text("\(f.fromCity) to \(f.toCity)").font(.geist(13)).foregroundStyle(.white.opacity(0.9)).lineLimit(1).minimumScaleFactor(0.75) }
-            }.padding(EdgeInsets(top: 13, leading: 14, bottom: 9, trailing: 12))
+                if p == .air { Sock(p: f.progress(now)).frame(height: 14) } else { Text("\(f.fromCity) to \(f.toCity)").font(.geist(13)).foregroundStyle(.white.opacity(0.9)).lineLimit(1).minimumScaleFactor(0.75) }
+            }.padding(EdgeInsets(top: 13, leading: 14, bottom: 7, trailing: 12))
             Tear()
             HStack(alignment: .center) {
                 VStack(alignment: .leading, spacing: 0) {
@@ -90,7 +90,7 @@ private struct Small: View {
                 }
                 Spacer(minLength: 4)
                 if let k { KeyView(k: k, size: 18) }
-            }.padding(EdgeInsets(top: 6, leading: 14, bottom: 11, trailing: 14)).background(Color.deep)
+            }.padding(EdgeInsets(top: 5, leading: 14, bottom: 11, trailing: 14)).background(Color.deep)
         }
     }
 }
@@ -164,7 +164,7 @@ private struct Large: View {
                 }
             }.padding(EdgeInsets(top: 14, leading: 18, bottom: 9, trailing: 16))
             Tear()
-            VStack(alignment: .leading, spacing: 7) {
+            VStack(alignment: .leading, spacing: 6) {
                 if f.cancelled { Text("Ask the airline to move you to another flight.").font(.geist(14)).foregroundStyle(.white) }
                 let l = f.keys(now, all: true)
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10, alignment: .topLeading), count: 3), alignment: .leading, spacing: 7) { ForEach(l.prefix(6), id: \.self) { KeyView(k: $0, size: 18.5) } }
