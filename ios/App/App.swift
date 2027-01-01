@@ -6,6 +6,7 @@ import WidgetKit
     let screen = Screen()
     init() {
         #if DEBUG
+        setvbuf(stdout, nil, _IOLBF, 0) // so notes reach the build log straight away
         if CommandLine.arguments.contains("-draw") { Draw.all() }
         #endif
     }
