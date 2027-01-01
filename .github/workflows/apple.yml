@@ -1,0 +1,21 @@
+# Checks the Apple secrets and registers Windsock's app IDs
+name: Apple setup
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [tools/apple.mjs, .github/workflows/apple.yml]
+permissions:
+  contents: read
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - run: node tools/apple.mjs
+        env:
+          TEAM: ${{ secrets.APPLE_TEAM_ID }}
+          KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ISSUER: ${{ secrets.ASC_ISSUER_ID }}
+          KEY: ${{ secrets.ASC_KEY_P8 }}
