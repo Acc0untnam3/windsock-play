@@ -4,6 +4,10 @@ A free flight tracker and logbook. On an iPhone, open the site in Safari, tap Sh
 
 Your flights live on your device. Flight details, alerts, shared flights and backup go through the owner's own small server, and [server/README.md](server/README.md) lists exactly what it stores. Nothing private is in this repository.
 
+## Map and weather
+
+Satellite imagery comes from NASA's GIBS (Blue Marble, with Landsat close up), rain radar from [LibreWXR](https://librewxr.net) (CC BY 4.0, Italian radar CC BY-SA 4.0), forecasts from MET Norway (CC BY 4.0) and winds at height from NOAA's GFS. All are free and allow commercial use. LibreWXR's public server makes no promise to stay up, so the rain layer simply disappears if it doesn't answer.
+
 ## Explore
 
 Ideas for where to go, from a list of about 400 places in `explore.json`. Matching happens on the phone. The descriptions, costs and sea temperatures are Windsock's own guide. Monthly temperature and rain are 1991 to 2020 averages from the World Meteorological Organization's climate normals (via NOAA NCEI), with gaps filled from the [Climate Travel Dataset](https://github.com/Wefixit-Belgium/climate-travel-dataset) by waarishetwarm.be (Open-Meteo ERA5, CC BY 4.0, daytime highs raised by 1.3 degrees to match nearby stations) or typical figures entered by hand. Photos come from Wikipedia when a place is opened. Prices open in Skyscanner, which only learns the route, dates and number of people when the link is tapped.
