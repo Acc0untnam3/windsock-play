@@ -1,6 +1,6 @@
 # Airsock server
 
-A small Cloudflare Worker. Cloudflare deploys it from `wrangler.jsonc` in the top folder each time `main` changes. It keeps no request logs, and web pages other than Airsock can't read it.
+A small Cloudflare Worker. Cloudflare deploys it from `wrangler.jsonc` in the top folder each time `main` changes. A failed Cloudflare build on the `testflight` branch is harmless: that branch is only for the iPhone app. It keeps no request logs, and web pages other than Airsock can't read it.
 
 **Live positions.** `GET /v2/reg/{registration}` passes on a plane's public position, because the free tracking services don't answer web apps directly. Data: [FlyItalyADSB](https://flyitalyadsb.com) (CC BY-SA 4.0), with [adsb.lol](https://adsb.lol) (ODbL) as a backup. Secret: `TRACKING_KEY`.
 
