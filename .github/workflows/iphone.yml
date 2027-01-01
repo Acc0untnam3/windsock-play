@@ -39,16 +39,21 @@ jobs:
           xcrun simctl install "$P" "$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/Windsock.app"
           xcrun simctl status_bar "$P" override --time 9:41 --batteryState charged --batteryLevel 100
           F=$(python3 ios/sample.py)
-          xcrun simctl launch "$P" $A -draw -flights "$F"
+          R="$HOME/Library/Logs/DiagnosticReports"; mkdir -p "$R"
+          ok() { xcrun simctl spawn "$P" launchctl list | grep -q "$A" && echo "$1: still running" || { echo "$1: NOT RUNNING"; BAD=1; }; }
+          BAD=0
+          xcrun simctl launch --stdout="$RUNNER_TEMP/out1" --stderr="$RUNNER_TEMP/err1" "$P" $A -draw -flights "$F"
           D=$(xcrun simctl get_app_container "$P" $A data)/Documents
           for i in $(seq 60); do [ -f "$D/done.txt" ] && break; sleep 2; done
           cp "$D"/*.png pics/ || true
-          sleep 25; xcrun simctl io "$P" screenshot pics/app-1.png
+          sleep 25; xcrun simctl io "$P" screenshot pics/app-1.png; ok first
           xcrun simctl terminate "$P" $A || true
-          xcrun simctl launch "$P" $A -open a1
-          sleep 20; xcrun simctl io "$P" screenshot pics/app-2.png
-          xcrun simctl spawn "$P" log show --last 3m --predicate 'process == "Windsock"' --style compact 2>/dev/null | grep -iE "fault|error|crash" | head -30 > pics/log.txt || true
+          xcrun simctl launch --stdout="$RUNNER_TEMP/out2" --stderr="$RUNNER_TEMP/err2" "$P" $A -open a1
+          sleep 20; xcrun simctl io "$P" screenshot pics/app-2.png; ok second
+          for f in out1 err1 out2 err2; do echo "--- $f"; cut -c1-500 "$RUNNER_TEMP/$f" | head -60; done
+          python3 ios/crash.py "$R"
           ls pics
+          exit $BAD
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: pictures, path: pics, retention-days: 7, if-no-files-found: ignore }

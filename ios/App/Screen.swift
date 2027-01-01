@@ -46,6 +46,9 @@ final class Screen: UIViewController, WKScriptMessageHandler, WKUIDelegate, WKNa
 
     func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) {
         guard m.frameInfo.isMainFrame, m.frameInfo.securityOrigin.protocol == "windsock", let b = m.body as? [String: String], let k = b["k"], let d = b["t"]?.data(using: .utf8) else { return }
+        #if DEBUG
+        print("page:", k, k == "map" ? String(b["t"]!.prefix(300)) : "")
+        #endif
         switch k {
         case "ready": ready = true; back(); if let w = waiting { waiting = nil; DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { self.call("open", w) } }
         case "solid": if let s = try? JSONDecoder().decode(Glass.Solid.self, from: d) { page.solid = s }

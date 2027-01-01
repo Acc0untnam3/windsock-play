@@ -15,12 +15,22 @@ struct Face: View {
         case .accessoryRectangular: Strip(f: f, now: now)
         default:
             if let f {
-                switch family {
-                case .systemSmall: Small(f: f, now: now)
-                case .systemMedium: Medium(f: f, now: now)
-                default: Large(f: f, then: then, now: now)
+                // Drawn at the size of the biggest phones, then scaled to fit this one
+                let z: CGSize = family == .systemSmall ? .init(width: 170, height: 170) : family == .systemMedium ? .init(width: 364, height: 170) : .init(width: 364, height: 382)
+                GeometryReader { g in
+                    full(f).frame(width: z.width, height: z.height).scaleEffect(x: g.size.width / z.width, y: g.size.height / z.height, anchor: .topLeading)
                 }
             } else { Empty() }
+        }
+    }
+}
+
+extension Face {
+    @ViewBuilder func full(_ f: Flight) -> some View {
+        switch family {
+        case .systemSmall: Small(f: f, now: now)
+        case .systemMedium: Medium(f: f, now: now)
+        default: Large(f: f, then: then, now: now)
         }
     }
 }
@@ -145,19 +155,19 @@ private struct Large: View {
             VStack(alignment: .leading, spacing: 0) {
                 Name(f: f, now: now, size: 15, long: true)
                 Spacer(minLength: 4)
-                Count(f: f, now: now, size: 46)
-                Spacer(minLength: 6)
+                Count(f: f, now: now, size: 40)
+                Spacer(minLength: 5)
                 HStack(alignment: .center, spacing: 10) {
-                    End(f: f, out: true, size: 24, full: true)
+                    End(f: f, out: true, size: 21, full: true)
                     VStack(spacing: 3) { Sock(p: f.progress(now)); Text(middle(f, now)).font(.geist(12)).foregroundStyle(.white.opacity(0.8)).lineLimit(1) }
-                    End(f: f, out: false, size: 24, full: true)
+                    End(f: f, out: false, size: 21, full: true)
                 }
-            }.padding(EdgeInsets(top: 15, leading: 18, bottom: 12, trailing: 16))
+            }.padding(EdgeInsets(top: 14, leading: 18, bottom: 9, trailing: 16))
             Tear()
-            VStack(alignment: .leading, spacing: 9) {
+            VStack(alignment: .leading, spacing: 7) {
                 if f.cancelled { Text("Ask the airline to move you to another flight.").font(.geist(14)).foregroundStyle(.white) }
                 let l = f.keys(now, all: true)
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10, alignment: .topLeading), count: 3), alignment: .leading, spacing: 9) { ForEach(l.prefix(6), id: \.self) { KeyView(k: $0, size: 20) } }
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10, alignment: .topLeading), count: 3), alignment: .leading, spacing: 7) { ForEach(l.prefix(6), id: \.self) { KeyView(k: $0, size: 18.5) } }
                 if f.wa != nil || f.wb != nil || then != nil { Rectangle().fill(.white.opacity(0.14)).frame(height: 1) }
                 HStack(spacing: 14) {
                     if let a = f.wa, f.phase(now) != .landed { Sky(s: a, code: f.from) }
@@ -168,7 +178,7 @@ private struct Large: View {
                         Text("\(then.from) to \(then.to), \(day(then.leaves, then.zoneA))").font(.geist(12)).foregroundStyle(Color(0xA3B7C8))
                     }.lineLimit(1).minimumScaleFactor(0.8) }
                 }
-            }.padding(EdgeInsets(top: 11, leading: 18, bottom: 15, trailing: 16)).frame(maxWidth: .infinity, alignment: .leading).background(Color.deep)
+            }.padding(EdgeInsets(top: 9, leading: 18, bottom: 13, trailing: 16)).frame(maxWidth: .infinity, alignment: .leading).background(Color.deep)
         }
     }
 }

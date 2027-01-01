@@ -28,7 +28,7 @@ struct Holder: UIViewControllerRepresentable {
 @MainActor enum Draw {
     static func all() {
         let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0], now = Date.now
-        let sizes: [(String, WidgetFamily, CGSize)] = [("small", .systemSmall, .init(width: 170, height: 170)), ("medium", .systemMedium, .init(width: 364, height: 170)), ("large", .systemLarge, .init(width: 364, height: 382)), ("strip", .accessoryRectangular, .init(width: 172, height: 76)), ("ring", .accessoryCircular, .init(width: 76, height: 76))]
+        let sizes: [(String, WidgetFamily, CGSize)] = [("small", .systemSmall, .init(width: 170, height: 170)), ("medium", .systemMedium, .init(width: 364, height: 170)), ("large", .systemLarge, .init(width: 364, height: 382)), ("strip", .accessoryRectangular, .init(width: 172, height: 76)), ("ring", .accessoryCircular, .init(width: 76, height: 76)), ("large2", .systemLarge, .init(width: 338, height: 354)), ("medium2", .systemMedium, .init(width: 338, height: 158))]
         let then = Flight.sample(now, leavesIn: 100, far: true)
         let l: [(String, Flight?)] = [("before", .sample(now)), ("late", .sample(now, leavesIn: 2.1, late: 45)), ("far", .sample(now, leavesIn: 75, far: true)), ("go", .sample(now, leavesIn: 1.4)), ("air", .sample(now, leavesIn: -1.6)), ("landed", .sample(now, leavesIn: -3.5, landed: true)), ("cancelled", .sample(now, cancelled: true)), ("none", nil)]
         for (n, f) in l { for (s, fam, z) in sizes {
@@ -38,6 +38,13 @@ struct Holder: UIViewControllerRepresentable {
             let r = ImageRenderer(content: v); r.scale = 3
             try? r.uiImage?.pngData()?.write(to: dir.appendingPathComponent("\(s)-\(n).png"))
         } }
+        // How tall each needs to be, against the room it has
+        for (n, f) in l { guard let f else { continue }
+            for (s, fam, z) in sizes.prefix(3) {
+                let h = UIHostingController(rootView: Face(f: f, then: then, now: now, family: fam).full(f).frame(width: z.width).fixedSize(horizontal: false, vertical: true)).sizeThatFits(in: CGSize(width: z.width, height: 2000)).height
+                print("size: \(s)-\(n) needs \(Int(h.rounded(.up))) of \(Int(z.height))\(h > z.height ? " TOO TALL" : "")")
+            }
+        }
         try? Data("done".utf8).write(to: dir.appendingPathComponent("done.txt"))
     }
 }

@@ -12,6 +12,7 @@ final class FlightMap: UIView, MKMapViewDelegate {
     }
     private let map = MKMapView()
     private var now: Scene?, rain: MKTileOverlay?, placed = ""
+    private var kinds: [ObjectIdentifier: String] = [:] // what each route line stands for
     var picked: ((String) -> Void)?
 
     override init(frame: CGRect) {
@@ -27,8 +28,8 @@ final class FlightMap: UIView, MKMapViewDelegate {
     func show(_ s: Scene) {
         let was = now; now = s
         if s.lines != was?.lines {
-            map.removeOverlays(map.overlays.filter { $0 is Route })
-            for l in s.lines { var c = [pt(l.a), pt(l.b)]; let r = Route(coordinates: &c, count: 2); r.kind = l.kind; map.addOverlay(r, level: .aboveLabels) }
+            map.removeOverlays(map.overlays.filter { $0 is MKPolyline }); kinds = [:]
+            for l in s.lines { var c = [pt(l.a), pt(l.b)]; let r = MKGeodesicPolyline(coordinates: &c, count: 2); kinds[ObjectIdentifier(r)] = l.kind; map.addOverlay(r, level: .aboveLabels) }
         }
         if s.rain != was?.rain {
             if let rain { map.removeOverlay(rain) }
@@ -72,10 +73,10 @@ final class FlightMap: UIView, MKMapViewDelegate {
 
     func mapView(_ m: MKMapView, rendererFor o: MKOverlay) -> MKOverlayRenderer {
         if let t = o as? MKTileOverlay { let r = MKTileOverlayRenderer(tileOverlay: t); r.alpha = 0.7; return r }
-        guard let l = o as? Route else { return MKOverlayRenderer(overlay: o) }
+        guard let l = o as? MKPolyline else { return MKOverlayRenderer(overlay: o) }
         let r = MKPolylineRenderer(polyline: l), hot = UIColor(red: 1, green: 92 / 255, blue: 38 / 255, alpha: 1)
         r.lineCap = .round
-        switch l.kind {
+        switch kinds[ObjectIdentifier(l)] ?? "" {
         case "main": r.strokeColor = hot; r.lineWidth = 5
         case "air": r.strokeColor = .white; r.lineWidth = 3
         case "flown": r.strokeColor = hot; r.lineWidth = 5
@@ -93,8 +94,6 @@ final class FlightMap: UIView, MKMapViewDelegate {
         if let a = v.annotation as? Mark, case .pin(let p) = a.what, let n = p.n { picked?(n) }
     }
 }
-
-final class Route: MKGeodesicPolyline { var kind = "" }
 
 final class Mark: NSObject, MKAnnotation {
     enum What { case pin(FlightMap.Scene.Pin), sky(FlightMap.Scene.Sky), plane(FlightMap.Scene.Plane) }
