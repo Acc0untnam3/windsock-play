@@ -187,11 +187,19 @@ private struct Answer: Decodable { var ac: [Plane]? }
 /// The airports a flight number usually goes between, from Virtual Radar Server's open data
 struct Route: Decodable {
     struct Stop: Decodable {
-        var iata: String?, icao: String?, location: String?, name: String?, lat: Double, lon: Double
+        let lat: Double
+        let lon: Double
+        let iata: String?
+        let icao: String?
+        let location: String?
+        let name: String?
         var at: CLLocationCoordinate2D { .init(latitude: lat, longitude: lon) }
         var words: String { let p = (location?.isEmpty == false ? location : name) ?? "", c = iata ?? icao ?? ""; return p.isEmpty ? c : "\(p) (\(c))" }
     }
-    var codes: String?, stops: [Stop]?, plausible: Bool?
+    let codes: String?
+    let stops: [Stop]?
+    let plausible: Bool?
+    init(codes: String?, stops: [Stop]?, plausible: Bool?) { self.codes = codes; self.stops = stops; self.plausible = plausible }
     enum CodingKeys: String, CodingKey { case codes = "airport_codes", stops = "_airports", plausible }
     static func none() -> Route { Route(codes: nil, stops: nil, plausible: nil) }
     /// On a flight with a stop, the leg the plane is on now: the one it is least out of the way for
