@@ -30,7 +30,7 @@ jobs:
       - uses: actions/cache@v4
         with: { path: /usr/local/Cellar/xcodegen, key: xcodegen-1 }
       # Installing it takes eight minutes, so it is kept from one build to the next
-      - run: ls /usr/local/Cellar/xcodegen/*/bin/xcodegen || brew install xcodegen; echo "$(ls -d /usr/local/Cellar/xcodegen/*/bin | tail -1)" >> "$GITHUB_PATH"
+      - run: ls /usr/local/Cellar/xcodegen/*/bin/xcodegen || brew install xcodegen || { sleep 20; brew install xcodegen; }; echo "$(ls -d /usr/local/Cellar/xcodegen/*/bin | tail -1)" >> "$GITHUB_PATH"
       - run: ios/web.sh && mkdir -p ~/gates && ios/gates.sh ~/gates/gates.csv && cd ios && xcodegen generate
       - name: Build for the simulator
         run: |
@@ -92,7 +92,7 @@ jobs:
       - uses: actions/cache@v4
         with: { path: /usr/local/Cellar/xcodegen, key: xcodegen-1 }
       # Installing it takes eight minutes, so it is kept from one build to the next
-      - run: ls /usr/local/Cellar/xcodegen/*/bin/xcodegen || brew install xcodegen; echo "$(ls -d /usr/local/Cellar/xcodegen/*/bin | tail -1)" >> "$GITHUB_PATH"
+      - run: ls /usr/local/Cellar/xcodegen/*/bin/xcodegen || brew install xcodegen || { sleep 20; brew install xcodegen; }; echo "$(ls -d /usr/local/Cellar/xcodegen/*/bin | tail -1)" >> "$GITHUB_PATH"
       - run: ios/web.sh && mkdir -p ~/gates && ios/gates.sh ~/gates/gates.csv && cd ios && xcodegen generate
       - name: Build for iPhone
         run: |
