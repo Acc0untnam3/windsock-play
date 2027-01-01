@@ -27,6 +27,7 @@ final class Screen: UIViewController, WKScriptMessageHandler, WKUIDelegate, WKNa
             c.userContentController.addUserScript(WKUserScript(source: "if(!localStorage['windsock.flights'])localStorage['windsock.flights']=atob('\(CommandLine.arguments[i + 1])')", injectionTime: .atDocumentStart, forMainFrameOnly: true))
         }
         #endif
+        if let i = CommandLine.arguments.firstIndex(of: "-open"), CommandLine.arguments.count > i + 1 { waiting = CommandLine.arguments[i + 1] }
         web.load(URLRequest(url: URL(string: "windsock://app/index.html")!))
     }
 
