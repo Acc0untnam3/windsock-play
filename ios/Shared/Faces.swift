@@ -3,7 +3,11 @@ import WidgetKit
 
 /// Every size of the widget. Kept apart from the widget itself so the app can draw them too
 struct Face: View {
-    var f: Flight?, then: Flight?, now: Date, family: WidgetFamily
+    let f: Flight?
+    let then: Flight?
+    let now: Date
+    let family: WidgetFamily
+    init(f: Flight?, then: Flight?, now: Date, family: WidgetFamily) { self.f = f; self.then = then; self.now = now; self.family = family }
     var body: some View {
         switch family {
         case .accessoryInline: Inline(f: f, now: now)
@@ -133,7 +137,9 @@ private struct Medium: View {
 }
 
 private struct Large: View {
-    var f: Flight, then: Flight?, now: Date
+    let f: Flight
+    let then: Flight?
+    let now: Date
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 0) {
@@ -178,13 +184,15 @@ private struct Sky: View {
 
 // ---- Lock Screen, where the phone chooses the colours
 private struct Inline: View {
-    var f: Flight?, now: Date
+    let f: Flight?
+    let now: Date
     var body: some View {
         if let f { let h = f.headline(now); Label(h.0.isEmpty ? "\(f.num) \(h.1.lowercased())" : "\(f.num) \(h.0.lowercased().replacingOccurrences(of: "departs in", with: "in")) \(h.1)", systemImage: "airplane") } else { Label("No flights", systemImage: "airplane") }
     }
 }
 private struct Ring: View {
-    var f: Flight?, now: Date
+    let f: Flight?
+    let now: Date
     var body: some View {
         if let f {
             let air = f.phase(now) == .air, left = f.leaves.timeIntervalSince(now)
@@ -195,7 +203,8 @@ private struct Ring: View {
     }
 }
 private struct Strip: View {
-    var f: Flight?, now: Date
+    let f: Flight?
+    let now: Date
     var body: some View {
         if let f {
             let h = f.headline(now), s = f.state(now), k = f.keys(now).first { $0.value != "Not yet" && !$0.hide }

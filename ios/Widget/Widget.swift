@@ -1,7 +1,11 @@
 import SwiftUI
 import WidgetKit
 
-struct Moment: TimelineEntry { var date: Date, f: Flight?, then: Flight? }
+struct Moment: TimelineEntry {
+    let date: Date
+    let f: Flight?
+    let then: Flight?
+}
 
 struct Source: TimelineProvider {
     func placeholder(in c: Context) -> Moment { Moment(date: .now, f: .sample(.now), then: nil) }
