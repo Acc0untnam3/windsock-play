@@ -22,6 +22,7 @@ final class Screen: UIViewController, WKScriptMessageHandler, WKUIDelegate, WKNa
         page.make(c)
         web.uiDelegate = self; web.navigationDelegate = self
         for v in [map, page] { v.frame = view.bounds; v.autoresizingMask = [.flexibleWidth, .flexibleHeight]; view.addSubview(v) }
+        map.host = self
         map.picked = { [weak self] n in self?.call("spot", n) }
         #if DEBUG
         if let i = CommandLine.arguments.firstIndex(of: "-flights"), CommandLine.arguments.count > i + 1 {

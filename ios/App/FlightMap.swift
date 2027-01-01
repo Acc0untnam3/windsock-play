@@ -7,44 +7,65 @@ final class FlightMap: UIView, MKMapViewDelegate {
         struct Line: Decodable, Hashable { var a: [Double], b: [Double], kind: String }
         struct Pin: Decodable, Hashable { var at: [Double], t: String, n: String?, kind: String? }
         struct Sky: Decodable, Hashable { var at: [Double], k: Int, day: Int? }
-        struct Plane: Decodable, Hashable { var at: [Double], rot: Double }
-        var lines: [Line], pins: [Pin], wx: [Sky], plane: Plane?, rain: String?, pad: [CGFloat], fit: [[Double]], key: String, follow: Double?
+        struct Plane: Decodable, Hashable { var at: [Double], rot: Double, r: String? }
+        struct Gate: Decodable, Hashable {
+            var at: [Double], g: String
+            /// Airports and maps write the same gate as B36, 36 or B036
+            func fits(_ n: String, _ c: CLLocationCoordinate2D) -> Bool {
+                func plain(_ s: String) -> String { s.uppercased().filter { $0.isLetter || $0.isNumber }.replacingOccurrences(of: "(?<![0-9])0+(?=[0-9])", with: "", options: .regularExpression) }
+                let a = plain(g); return !a.isEmpty && a == plain(n) && abs(c.latitude - at[1]) < 0.06 && abs(c.longitude - at[0]) < 0.1
+            }
+        }
+        var lines: [Line], pins: [Pin], wx: [Sky], plane: Plane?, rain: String?, pad: [CGFloat], fit: [[Double]], key: String, follow: Double?, planes: Bool?, gates: [Gate]?, reg: String?
     }
     private let map = MKMapView()
     private var now: Scene?, rain: MKTileOverlay?, placed = ""
+    private var around: Around!, marks: [Mark] = []
+    weak var host: UIViewController?
     private var kinds: [ObjectIdentifier: String] = [:] // what each route line stands for
     var picked: ((String) -> Void)?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         map.frame = bounds; map.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        map.preferredConfiguration = MKImageryMapConfiguration(elevationStyle: .realistic)
+        map.preferredConfiguration = MKHybridMapConfiguration(elevationStyle: .realistic)
         map.delegate = self; map.isPitchEnabled = false; map.isRotateEnabled = false; map.showsCompass = false
         map.register(Dot.self, forAnnotationViewWithReuseIdentifier: "dot")
-        addSubview(map)
+        map.register(JetView.self, forAnnotationViewWithReuseIdentifier: "jet"); map.register(GateView.self, forAnnotationViewWithReuseIdentifier: "gate")
+        if #available(iOS 18, *) { map.selectableMapFeatures = [.pointsOfInterest] } // tap a lounge or a terminal for Apple's details
+        addSubview(map); around = Around(map)
+        let n = NotificationCenter.default
+        n.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.around.awake = true } }
+        n.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.around.awake = false } }
     }
     required init?(coder: NSCoder) { fatalError() }
 
-    func show(_ s: Scene) {
+    func show(_ s: Scene) { TouchWindow.whenClear("scene") { [weak self] in self?.draw(s) } }
+    private func draw(_ s: Scene) {
         let was = now; now = s
+        around.own = s.reg; around.mine = s.gates ?? []; around.on = s.planes ?? true
         if s.lines != was?.lines {
             map.removeOverlays(map.overlays.filter { $0 is MKPolyline }); kinds = [:]
-            for l in s.lines { var c = [pt(l.a), pt(l.b)]; let r = MKGeodesicPolyline(coordinates: &c, count: 2); kinds[ObjectIdentifier(r)] = l.kind; map.addOverlay(r, level: .aboveLabels) }
+            for l in s.lines { var c = [pt(l.a), pt(l.b)]; let r = MKGeodesicPolyline(coordinates: &c, count: 2); kinds[ObjectIdentifier(r)] = l.kind; map.addOverlay(r, level: .aboveRoads) }
         }
         if s.rain != was?.rain {
             if let rain { map.removeOverlay(rain) }
             rain = nil
-            if let u = s.rain { let o = MKTileOverlay(urlTemplate: u); o.tileSize = CGSize(width: 512, height: 512); o.minimumZ = 0; o.maximumZ = 12; rain = o; map.insertOverlay(o, at: 0, level: .aboveRoads) }
+            if let u = s.rain { let o = Rain(urlTemplate: u); o.tileSize = CGSize(width: 512, height: 512); o.minimumZ = 0; o.maximumZ = 10; rain = o; map.insertOverlay(o, at: 0, level: .aboveRoads) }
         }
         if s.pins != was?.pins || s.wx != was?.wx || s.plane != was?.plane {
-            map.removeAnnotations(map.annotations)
-            map.addAnnotations(s.pins.map { Mark(pt($0.at), .pin($0)) } + s.wx.map { Mark(pt($0.at), .sky($0)) } + (s.plane.map { [Mark(pt($0.at), .plane($0))] } ?? []))
+            map.removeAnnotations(marks)
+            marks = s.pins.map { Mark(pt($0.at), .pin($0)) } + s.wx.map { Mark(pt($0.at), .sky($0)) } + (s.plane.map { [Mark(pt($0.at), .plane($0))] } ?? [])
+            map.addAnnotations(marks)
         }
         place(s)
     }
 
     /// Frame the route between the title and the card, again only when what is shown changes
     private func place(_ s: Scene) {
+        // Never ask for more edge than there is map
+        var s = s; let most = max(0, bounds.height - 180), all = s.pad[0] + s.pad[1]
+        if all > most { s.pad = s.pad.map { $0 * most / all } }
         let k = s.key + "\(s.pad)" + (s.follow == nil ? "" : "\(s.fit)")
         guard k != placed, bounds.height > 0, !s.fit.isEmpty else { return }
         let first = placed.isEmpty; placed = k
@@ -100,12 +121,45 @@ final class FlightMap: UIView, MKMapViewDelegate {
         return r
     }
     func mapView(_ m: MKMapView, viewFor a: MKAnnotation) -> MKAnnotationView? {
+        if let j = a as? Jet { let v = m.dequeueReusableAnnotationView(withIdentifier: "jet", for: j) as? JetView; v?.draw(j); return v }
+        if let g = a as? Spot { let v = m.dequeueReusableAnnotationView(withIdentifier: "gate", for: g) as? GateView; v?.draw(g); return v }
         guard let a = a as? Mark else { return nil }
         let v = m.dequeueReusableAnnotationView(withIdentifier: "dot", for: a) as? Dot; v?.draw(a.what); return v
     }
-    func mapView(_ m: MKMapView, didSelect v: MKAnnotationView) {
-        m.deselectAnnotation(v.annotation, animated: false)
-        if let a = v.annotation as? Mark, case .pin(let p) = a.what, let n = p.n { picked?(n) }
+    func mapView(_ m: MKMapView, regionDidChangeAnimated animated: Bool) { around.moved() }
+    func mapView(_ m: MKMapView, didSelect a: MKAnnotation) {
+        if a is Jet { return } // it has a callout of its own
+        if #available(iOS 18, *), let f = a as? MKMapFeatureAnnotation {
+            Task { [weak self] in
+                let i = try? await MKMapItemRequest(mapFeatureAnnotation: f).mapItem
+                m.deselectAnnotation(f, animated: true)
+                guard let i, let h = self?.host, h.presentedViewController == nil else { return }
+                let d = MKMapItemDetailViewController(mapItem: i, displaysMap: false); d.delegate = self
+                d.sheetPresentationController?.detents = [.medium(), .large()]; d.sheetPresentationController?.prefersGrabberVisible = true
+                h.present(d, animated: true)
+            }
+            return
+        }
+        m.deselectAnnotation(a, animated: false)
+        if let a = a as? Mark, case .pin(let p) = a.what, let n = p.n { picked?(n) }
+    }
+}
+
+@available(iOS 18, *) extension FlightMap: MKMapItemDetailViewControllerDelegate {
+    func mapItemDetailViewControllerDidFinish(_ d: MKMapItemDetailViewController) { d.dismiss(animated: true) }
+}
+
+/// The radar's pictures stop at zoom 7. Closer in, the right part of the nearest one is enlarged
+final class Rain: MKTileOverlay {
+    override func loadTile(at p: MKTileOverlayPath, result: @escaping (Data?, Error?) -> Void) {
+        guard p.z > 7 else { return super.loadTile(at: p, result: result) }
+        let d = p.z - 7, n = 1 << d
+        super.loadTile(at: MKTileOverlayPath(x: p.x >> d, y: p.y >> d, z: 7, contentScaleFactor: p.contentScaleFactor)) { data, e in
+            guard let data, let i = UIImage(data: data)?.cgImage else { return result(nil, e) }
+            let s = CGFloat(i.width) / CGFloat(n), f = UIGraphicsImageRendererFormat(); f.scale = 1; f.opaque = false
+            guard let c = i.cropping(to: CGRect(x: CGFloat(p.x & (n - 1)) * s, y: CGFloat(p.y & (n - 1)) * s, width: s, height: s)) else { return result(nil, nil) }
+            result(UIGraphicsImageRenderer(size: CGSize(width: 256, height: 256), format: f).pngData { _ in UIImage(cgImage: c).draw(in: CGRect(x: 0, y: 0, width: 256, height: 256)) }, nil)
+        }
     }
 }
 

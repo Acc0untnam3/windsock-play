@@ -1,27 +1,59 @@
+import MapKit
 import SwiftUI
+import WebKit
 import WidgetKit
 
-@main struct WindsockApp: App {
-    @Environment(\.scenePhase) var phase
-    let screen = Screen()
-    init() {
+@main final class AppDelegate: UIResponder, UIApplicationDelegate {
+    func application(_ a: UIApplication, didFinishLaunchingWithOptions o: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         #if DEBUG
         setvbuf(stdout, nil, _IOLBF, 0) // so notes reach the build log straight away
         if CommandLine.arguments.contains("-draw") { Draw.all() }
         #endif
+        return true
     }
-    var body: some Scene {
-        WindowGroup {
-            Holder(screen: screen).ignoresSafeArea().background(Color(0x06182A)).preferredColorScheme(nil)
-                .onOpenURL { u in if u.host() == "flight" { screen.open(u.lastPathComponent) } }
-        }
-        .onChange(of: phase) { _, p in if p == .active { screen.back() } else if p == .background { WidgetCenter.shared.reloadAllTimelines() } }
+    func application(_ a: UIApplication, configurationForConnecting s: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+        let c = UISceneConfiguration(name: nil, sessionRole: s.role); c.delegateClass = SceneDelegate.self; return c
     }
 }
-struct Holder: UIViewControllerRepresentable {
-    let screen: Screen
-    func makeUIViewController(context: Context) -> Screen { screen }
-    func updateUIViewController(_ c: Screen, context: Context) {}
+final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
+    var window: UIWindow?
+    private let screen = Screen()
+    func scene(_ s: UIScene, willConnectTo session: UISceneSession, options o: UIScene.ConnectionOptions) {
+        guard let s = s as? UIWindowScene else { return }
+        let w = TouchWindow(windowScene: s); w.rootViewController = screen; window = w; w.makeKeyAndVisible()
+        link(o.urlContexts)
+    }
+    func scene(_ s: UIScene, openURLContexts l: Set<UIOpenURLContext>) { link(l) }
+    func sceneDidBecomeActive(_ s: UIScene) { screen.back() }
+    func sceneDidEnterBackground(_ s: UIScene) { TouchWindow.down = false; WidgetCenter.shared.reloadAllTimelines() }
+    private func link(_ l: Set<UIOpenURLContext>) { if let u = l.first?.url, u.host() == "flight" { screen.open(u.lastPathComponent) } }
+}
+
+/// Knows when a finger is down, so nothing under it is taken away. It also stops gestures holding touches back:
+/// with a map behind a web page, iOS could lose a held touch and stop the app.
+final class TouchWindow: UIWindow {
+    static var down = false
+    private static var later: [String: () -> Void] = [:]
+    /// Do this now, or as soon as the last finger lifts. Only the newest of each kind is kept
+    static func whenClear(_ k: String, _ f: @escaping () -> Void) { if down { later[k] = f } else { f() } }
+    private var eased = Date.distantPast
+    override func sendEvent(_ e: UIEvent) {
+        if e.type == .touches {
+            if e.allTouches?.contains(where: { $0.phase == .began }) == true { ease() }
+            Self.down = e.allTouches?.contains { $0.phase != .ended && $0.phase != .cancelled } == true
+        }
+        super.sendEvent(e)
+        if !Self.down, !Self.later.isEmpty { DispatchQueue.main.async { guard !Self.down else { return }; let l = Self.later; Self.later = [:]; l.values.forEach { $0() } } }
+    }
+    private func ease() {
+        guard Date.now.timeIntervalSince(eased) > 1 else { return }
+        eased = .now; ease(self)
+    }
+    private func ease(_ v: UIView) {
+        for g in v.gestureRecognizers ?? [] { if g.delaysTouchesBegan { g.delaysTouchesBegan = false }; if g.delaysTouchesEnded { g.delaysTouchesEnded = false } }
+        if v is WKWebView || v is MKAnnotationView { return } // the page looks after its own
+        v.subviews.forEach(ease)
+    }
 }
 
 #if DEBUG

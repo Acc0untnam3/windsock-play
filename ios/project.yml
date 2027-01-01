@@ -34,6 +34,7 @@ targets:
         CFBundleDisplayName: Airsock
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UIApplicationSceneManifest: { UIApplicationSupportsMultipleScenes: false }
         UILaunchScreen: { UIColorName: Space }
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         UIAppFonts: [Geist.ttf, Board.ttf]
@@ -65,8 +66,15 @@ targets:
     entitlements:
       path: Widget/Widget.entitlements
       properties: { com.apple.security.application-groups: [group.app.windsock.flights] }
+  WindsockTouch:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [Touch]
+    dependencies: [{ target: Windsock }]
+    settings: { base: { PRODUCT_BUNDLE_IDENTIFIER: app.windsock.flights.touch, GENERATE_INFOPLIST_FILE: "YES" } }
 schemes:
   Windsock:
     build: { targets: { Windsock: all } }
+    test: { config: Debug, targets: [WindsockTouch] }
     run: { config: Debug }
     archive: { config: Release }
