@@ -6,7 +6,7 @@ Your flights live on your device. Flight details, alerts, shared flights and bac
 
 ## Map and weather
 
-Satellite imagery comes from NASA's GIBS (Blue Marble, with Landsat close up), rain radar from [LibreWXR](https://librewxr.net) (CC BY 4.0, Italian radar CC BY-SA 4.0), forecasts from MET Norway (CC BY 4.0) and winds at height from NOAA's GFS. All are free and allow commercial use. LibreWXR's public server makes no promise to stay up, so the rain layer simply disappears if it doesn't answer.
+Satellite imagery is Sentinel-2 cloudless 2020 by EOX (CC BY-NC-SA 4.0, so personal use only: a commercial release needs a licence or another map), over NASA Blue Marble. Rain radar comes from [LibreWXR](https://librewxr.net) (CC BY 4.0, Italian radar CC BY-SA 4.0), forecasts from MET Norway (CC BY 4.0) and winds at height from NOAA's GFS. The radar, forecasts and winds are free and allow commercial use. LibreWXR's public server makes no promise to stay up, so the rain layer simply disappears if it doesn't answer.
 
 ## Explore
 
