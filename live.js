@@ -1,4 +1,4 @@
-// One shared flight, for someone without Windsock. The link's code stays after the # so it is never sent to the site that hosts this page.
+// One shared flight, for someone without Airsock. The link's code stays after the # so it is never sent to the site that hosts this page.
 {
 const $=i=>document.getElementById(i),M=6e4,H=36e5,esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
 const token=/^#([0-9a-f]{32})$/.exec(location.hash)?.[1];let land=null,f=null,skew=0,timer=0;

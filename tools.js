@@ -1,4 +1,4 @@
-// Windsock's working-out: what is under the plane, boarding pass codes, delay compensation and days abroad. No page code here, so it can be tested alone.
+// Airsock's working-out: what is under the plane, boarding pass codes, delay compensation and days abroad. No page code here, so it can be tested alone.
 const Tools=(()=>{
 const M=6e4,H=36e5,DAY=864e5,R=Math.PI/180,E=6371;
 const dist=(a,b)=>{const s=Math.sin((b[1]-a[1])*R/2)**2+Math.cos(a[1]*R)*Math.cos(b[1]*R)*Math.sin((b[0]-a[0])*R/2)**2;return 2*E*Math.asin(Math.min(1,Math.sqrt(s)))};

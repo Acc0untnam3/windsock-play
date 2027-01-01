@@ -1,4 +1,4 @@
-// Windsock's own drawings: the progress sock, which fills a stripe at a time as you fly, and the wind sock,
+// Airsock's own drawings: the progress sock, which fills a stripe at a time as you fly, and the wind sock,
 // which reads like a real one. Each stripe held out straight is about 3 knots of wind.
 const sockBar=p=>{const X=t=>9+t*184,W=t=>17-t*9,rim=(t,s)=>`A${(W(t)*.34).toFixed(1)} ${W(t).toFixed(1)} 0 0 ${s} `,at=(t,k)=>`${X(t).toFixed(1)} ${(20+W(t)*k).toFixed(1)}`,cut=(a,b)=>`M${at(a,-1)}L${at(b,-1)}${rim(b,1)}${at(b,1)}L${at(a,1)}${rim(a,0)}${at(a,-1)}z`;let s='';p=Math.max(0,Math.min(1,p||0));
 for(let i=0;i<5;i++){const a=i/5,b=a+.2,f=Math.max(a,Math.min(b,p));s+=`<path d="${cut(a,b)}" class="${i%2?'sk1':'sk0'}"/>`;if(f>a+.004)s+=`<path d="${cut(a,f)}" fill="${i%2?'#fff':'#ff5c26'}"/>`}

@@ -1,7 +1,7 @@
-// Checks the four Apple secrets and registers Windsock's app IDs. Runs only on GitHub, never prints a secret, and is safe to run again.
+// Checks the four Apple secrets and registers Airsock's app IDs. Runs only on GitHub, never prints a secret, and is safe to run again.
 import { createPrivateKey, sign } from 'node:crypto';
 
-const IDS = { 'app.windsock.flights': 'Windsock', 'app.windsock.flights.widget': 'Windsock Widget' };
+const IDS = { 'app.windsock.flights': 'Airsock', 'app.windsock.flights.widget': 'Airsock Widget' };
 const { ISSUER = '', KEY_ID = '', KEY = '', TEAM = '' } = process.env;
 const esc = (s) => String(s).replace(/%/g, '%25').replace(/\r?\n/g, '%0A');
 const say = (t, s) => console.log(`::notice title=${t}::${esc(s)}`);

@@ -1,4 +1,4 @@
-const C = "windsock-app-40", T = "windsock-tiles-3", SHELL = ["./", "app.js?v=40", "style.css?v=40", "maplibre-gl.css", "maplibre-gl-csp.js", "maplibre-gl-csp-worker.js", "d3.min.js", "topojson.min.js", "airports.csv", "land.json", "icon-192.png", "geist.woff2", "board.woff2", "mark.svg", "places.json", "explore.json", "tools.js?v=40", "sky.js?v=40", "sock.js?v=40"];
+const C = "windsock-app-41", T = "windsock-tiles-3", SHELL = ["./", "app.js?v=41", "style.css?v=41", "maplibre-gl.css", "maplibre-gl-csp.js", "maplibre-gl-csp-worker.js", "d3.min.js", "topojson.min.js", "airports.csv", "land.json", "icon-192.png", "geist.woff2", "board.woff2", "mark.svg", "places.json", "explore.json", "tools.js?v=41", "sky.js?v=41", "sock.js?v=41"];
 for (let z = 0; z < 3; z++) for (let x = 0; x < 2 ** z; x++) for (let y = 0; y < 2 ** z; y++) SHELL.push(`tiles/${z}/${x}/${y}.jpg`);
 addEventListener("install", e => e.waitUntil(caches.open(C).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: "no-cache" })))).then(() => skipWaiting())));
 addEventListener("activate", e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x.startsWith("windsock-") && x != C && x != T).map(x => caches.delete(x)))).then(() => clients.claim())));
@@ -20,7 +20,7 @@ addEventListener("fetch", e => {
 // Alerts from your server
 addEventListener("push", e => {
   let m = {}; try { m = e.data.json(); } catch {}
-  e.waitUntil(self.registration.showNotification(m.title || "Windsock", { body: m.body || "Something changed on your flight.", icon: "icon-192.png", badge: "icon-192.png", data: { k: m.k || "" } }));
+  e.waitUntil(self.registration.showNotification(m.title || "Airsock", { body: m.body || "Something changed on your flight.", icon: "icon-192.png", badge: "icon-192.png", data: { k: m.k || "" } }));
 });
 addEventListener("notificationclick", e => {
   e.notification.close();

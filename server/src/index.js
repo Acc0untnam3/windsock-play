@@ -3,7 +3,7 @@ import { APP, SITE, shared } from "./positions.js";
 import { forecast, winds } from "./weather.js";
 export { Desk };
 
-// Windsock server. Passes on a plane's public live position so the web app can read it, and looks after
+// Airsock server. Passes on a plane's public live position so the web app can read it, and looks after
 // flight details, alerts, shared links and encrypted backups for the owner and their guests, see desk.js.
 const answered = r => r.tried.some(t => t.status === 200);
 const page = (title, text) => `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><body style="font:18px/1.5 system-ui;max-width:32em;margin:15vh auto;padding:0 24px;color:#0b1c2c;background:#fff"><h1 style="font-size:28px;line-height:1.2">${title}</h1><p>${text}</p></body></html>`;
@@ -13,7 +13,7 @@ export default {
     const u = new URL(req.url), origin = req.headers.get("origin");
     const head = { "access-control-allow-origin": origin == APP ? APP : SITE, vary: "origin", "x-content-type-options": "nosniff", "cache-control": "no-store" };
     const json = (o, status = 200) => Response.json(o, { status, headers: head });
-    if (origin && origin != SITE && origin != APP) return json({ error: "This server only works with Windsock." }, 403);
+    if (origin && origin != SITE && origin != APP) return json({ error: "This server only works with Airsock." }, 403);
     if (req.method == "OPTIONS") return new Response(null, { status: 204, headers: { ...head, "access-control-allow-methods": "GET, POST, PUT", "access-control-allow-headers": "x-windsock-device, x-windsock-fresh, content-type", "access-control-max-age": "86400" } });
     const desk = env.DESK?.get(env.DESK.idFromName("owner"));
     if (desk && /^\/(link|now|guests|follow|push|watch|share|vault|recover|s\/[0-9a-f]{32}|fd\/.+)$/.test(u.pathname)) {
@@ -25,7 +25,7 @@ export default {
     if (req.method != "GET") return json({ error: "Only GET is supported." }, 405);
     const w = /^\/(wx\/(-?\d{1,2}(?:\.\d{1,2})?),(-?\d{1,3}(?:\.\d{1,2})?)|winds\/(\d{13}))$/.exec(u.pathname);
     if (w) {
-      if (origin != SITE && origin != APP) return json({ error: "This server only works with Windsock." }, 403);
+      if (origin != SITE && origin != APP) return json({ error: "This server only works with Airsock." }, 403);
       const now = Date.now(), t = +w[4];
       if (t ? t < now - 864e5 || t > now + 16 * 864e5 : Math.abs(w[2]) > 90 || Math.abs(w[3]) > 180) return json({ error: "Not found." }, 404);
       try {

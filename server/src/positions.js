@@ -1,7 +1,7 @@
 // Where is this registration right now? Free public tracking services, no units used.
 export const SITE = "https://acc0untnam3.github.io";
 export const APP = "windsock://app"; // the iPhone app
-const AGENT = { accept: "application/json", "user-agent": `Windsock (+${SITE}/windsock-play/)` };
+const AGENT = { accept: "application/json", "user-agent": `Airsock (+${SITE}/windsock-play/)` };
 const FIELDS = ["hex", "r", "flight", "lat", "lon", "alt_baro", "gs", "track", "seen", "seen_pos"];
 const HOLD = 10_000, recent = new Map(), wait = ms => new Promise(r => setTimeout(r, ms));
 const get = (url, headers) => fetch(url, { headers: { ...AGENT, ...headers }, signal: AbortSignal.timeout(6000) });

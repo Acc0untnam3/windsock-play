@@ -1,6 +1,6 @@
 // Forecasts and cruising-height winds from free, open sources. Everything is passed on as it comes, and the app does the working out.
 import { SITE } from "./positions.js";
-const AGENT = { "user-agent": `Windsock/1 (+${SITE}/windsock-play/)` }, H = 3_600_000;
+const AGENT = { "user-agent": `Airsock/1 (+${SITE}/windsock-play/)` }, H = 3_600_000;
 const get = (url, headers) => fetch(url, { headers: { ...AGENT, ...headers }, signal: AbortSignal.timeout(9000) });
 const places = new Map(), grids = new Map();
 const trim = (m, n) => { while (m.size > n) m.delete(m.keys().next().value); };

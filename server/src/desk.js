@@ -1,5 +1,5 @@
 // Looks after the flight data key and its monthly allowance, the flights to watch for alerts, shared links,
-// and encrypted backups it can't read. Everyone who opens Windsock is connected as a guest, with a space of
+// and encrypted backups it can't read. Everyone who opens Airsock is connected as a guest, with a space of
 // their own (`who`). The owner's space is "o". Guests share a capped part of the allowance.
 import { M, H, read, see, times, tell, plan, leaveBy } from "./flight.js";
 import { SITE, shared } from "./positions.js";
@@ -244,7 +244,7 @@ export class Desk {
       if (e.protocol !== "https:" || !/(^|\.)(push\.apple\.com|fcm\.googleapis\.com|push\.services\.mozilla\.com|notify\.windows\.com)$/.test(e.hostname) || !/^[\w-]{80,100}$/.test(b.sub.keys?.p256dh) || !/^[\w-]{20,30}$/.test(b.sub.keys?.auth)) throw 0;
       const first = !subs[id];
       subs[id] = { endpoint: e.href, keys: { p256dh: b.sub.keys.p256dh, auth: b.sub.keys.auth } };
-      if (first || b.test) await this.send([id], subs, { title: "Windsock alerts are on", body: "You'll hear about delays, gates, take-off, landing and your bags." });
+      if (first || b.test) await this.send([id], subs, { title: "Airsock alerts are on", body: "You'll hear about delays, gates, take-off, landing and your bags." });
     }
     await this.store.put("subs", subs); await this.wake(Date.now() + 2000);
     return say({ key: v.pub, on: !!subs[id] });

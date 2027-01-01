@@ -1,25 +1,25 @@
-# Windsock server
+# Airsock server
 
-A small Cloudflare Worker. Cloudflare deploys it from `wrangler.jsonc` in the top folder each time `main` changes. It keeps no request logs, and web pages other than Windsock can't read it.
+A small Cloudflare Worker. Cloudflare deploys it from `wrangler.jsonc` in the top folder each time `main` changes. It keeps no request logs, and web pages other than Airsock can't read it.
 
 **Live positions.** `GET /v2/reg/{registration}` passes on a plane's public position, because the free tracking services don't answer web apps directly. Data: [FlyItalyADSB](https://flyitalyadsb.com) (CC BY-SA 4.0), with [adsb.lol](https://adsb.lol) (ODbL) as a backup. Secret: `TRACKING_KEY`.
 
-**Weather.** `GET /wx/{lat},{lon}` passes on a forecast from [MET Norway](https://api.met.no) (CC BY 4.0), reused until it expires. `GET /winds/{time}` passes on winds at about 34,000 ft from NOAA's GFS (public domain, read from its open data on AWS). Neither needs a key. Both only answer Windsock, which asks for seven points along a route.
+**Weather.** `GET /wx/{lat},{lon}` passes on a forecast from [MET Norway](https://api.met.no) (CC BY 4.0), reused until it expires. `GET /winds/{time}` passes on winds at about 34,000 ft from NOAA's GFS (public domain, read from its open data on AWS). Neither needs a key. Both only answer Airsock, which asks for seven points along a route.
 
 **Flight details.** `GET /fd/...` asks AeroDataBox using the owner's key, so the key isn't needed on the phone. Secret: `FLIGHT_KEY`.
 
-- The owner's devices were connected first. Anyone else who opens Windsock is connected as a guest automatically, with nothing to enter.
+- The owner's devices were connected first. Anyone else who opens Airsock is connected as a guest automatically, with nothing to enter.
 - Guests share at most 150 units a month, and each can use up to 100, so the owner always has the rest. There can be 40 guest devices at once. The owner can pause guests in Settings.
 - To add another of the owner's devices, enter the recovery code from Backup and sync on it.
 - It stops at 390 units a month, just under the free allowance.
 - An airport's departure or arrival board, used to find another flight, costs 2 units for 12 hours. It is only fetched when someone taps for it, and is shared for 20 minutes.
 - The list of places an airport flies to, used by Explore, costs 6 units and is kept for 6 days for everyone.
 - Answers are kept for a short while, longer when the flight is far off, so two phones or a repeat look don't use units twice.
-- To disconnect every device, add or change a variable called `DEVICES_RESET`. The next device to connect becomes the owner's, so open Windsock on it straight away.
+- To disconnect every device, add or change a variable called `DEVICES_RESET`. The next device to connect becomes the owner's, so open Airsock on it straight away.
 
 **Alerts.** Sends notifications while the app is closed. It checks positions for free, and spends units mostly in the last hours before departure and just after landing: at most 12 checks a flight, fewer when the month is running low, with some always held back for landing.
 
-**Shared flights.** `GET /s/{code}` answers anyone who has the link, with that one flight's number, places, times, gates, belt and position. It stops three hours after landing, or when sharing is turned off. Someone who follows the link in their own Windsock can get alerts about it. They hear about delays, gates, take-off, landing and bags, never connections or when the traveller leaves home, and it uses no extra units.
+**Shared flights.** `GET /s/{code}` answers anyone who has the link, with that one flight's number, places, times, gates, belt and position. It stops three hours after landing, or when sharing is turned off. Someone who follows the link in their own Airsock can get alerts about it. They hear about delays, gates, take-off, landing and bags, never connections or when the traveller leaves home, and it uses no extra units.
 
 **Backup and sync.** Keeps one copy of each person's flights, encrypted on the phone with a recovery code that the server never sees. A device that proves it has the code is connected as that person. A guest's unused backup is deleted after about six months.
 

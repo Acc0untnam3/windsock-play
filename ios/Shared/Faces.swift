@@ -41,7 +41,7 @@ private struct Empty: View {
             Sock(p: 1).frame(maxWidth: 120)
             Spacer(minLength: 0)
             Text("Nothing booked").font(.board(24)).foregroundStyle(.white)
-            Text("Add a flight in Windsock").font(.geist(13)).foregroundStyle(.white.opacity(0.8))
+            Text("Add a flight in Airsock").font(.geist(13)).foregroundStyle(.white.opacity(0.8))
         }.padding(16).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
     }
 }
@@ -223,7 +223,7 @@ private struct Strip: View {
                 Text(h.0.isEmpty ? h.1.capitalized : "\(h.0) \(h.1)").font(.board(17)).lineLimit(1).minimumScaleFactor(0.7)
                 Text("\(f.from) \(clock(f.leaves, f.zoneA)) to \(f.to)\(k.map { ", \($0.name.lowercased()) \($0.value)" } ?? " \(clock(f.lands, f.zoneB))")").font(.geist(13)).lineLimit(1).minimumScaleFactor(0.7)
             }.frame(maxWidth: .infinity, alignment: .leading)
-        } else { VStack(alignment: .leading) { Text("Windsock").font(.geist(14, .semibold)); Text("Nothing booked").font(.board(17)) }.frame(maxWidth: .infinity, alignment: .leading) }
+        } else { VStack(alignment: .leading) { Text("Airsock").font(.geist(14, .semibold)); Text("Nothing booked").font(.board(17)) }.frame(maxWidth: .infinity, alignment: .leading) }
     }
 }
 
@@ -231,7 +231,7 @@ extension Flight {
     /// A made-up flight, for the widget gallery and for checking the drawings
     static func sample(_ now: Date, leavesIn h: Double = 3.2, late: Double = 0, cancelled: Bool = false, landed: Bool = false, far: Bool = false) -> Flight {
         let ms = (now.timeIntervalSince1970 / 60).rounded() * 60_000, sd = ms + (h * 60).rounded() * 60_000, l = late * 60_000, len = 195.0 * 60_000
-        return Flight(id: "x", k: "x", num: "WS214", airline: "Windsock Air", from: "LHR", to: "LIS", fromCity: "London", toCity: "Lisbon", fromTZ: "Europe/London", toTZ: "Europe/Lisbon",
+        return Flight(id: "x", k: "x", num: "WS214", airline: "Airsock Air", from: "LHR", to: "LIS", fromCity: "London", toCity: "Lisbon", fromTZ: "Europe/London", toTZ: "Europe/Lisbon",
                       sd: sd, sa: sd + len, d: sd + l, e: sd + len + l * 0.8, cancelled: cancelled, real: h < 0, guess: false, on: landed ? ms - 8 * 60_000 : nil, checked: ms,
                       dt: "Terminal 5", dg: far ? nil : "B36", at: "Terminal 1", ag: h < 0 ? "14" : nil, belt: landed ? "7" : nil, seat: "12A", ref: "ABC123", cabin: "Economy", aircraft: "Airbus A320", reg: "G-WIND",
                       leave: far ? nil : sd - 150 * 60_000, wa: .init(t: 7, k: 61, day: true), wb: .init(t: 17, k: 1, day: true), next: nil)
