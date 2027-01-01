@@ -28,13 +28,14 @@ jobs:
         run: |
           set -o pipefail
           xcodebuild -version
-          xcodebuild build -project ios/Windsock.xcodeproj -scheme Windsock -configuration Debug -destination 'platform=iOS Simulator,name=iPhone 17 Pro Max' \
+          xcodebuild build -project ios/Windsock.xcodeproj -scheme Windsock -configuration Debug -destination 'generic/platform=iOS Simulator' ARCHS=x86_64 \
             -derivedDataPath "$RUNNER_TEMP/dd" > "$RUNNER_TEMP/build.log" 2>&1 || { grep -aE "error:" "$RUNNER_TEMP/build.log" | sort -u | head -60; tail -5 "$RUNNER_TEMP/build.log"; exit 1; }
           grep -aE "warning:.*ios/(App|Shared|Widget)" "$RUNNER_TEMP/build.log" | sort -u | head -20 || true
       - name: Draw it
         run: |
           set -eu
           P='iPhone 17 Pro Max'; A=app.windsock.flights; mkdir -p pics
+          for i in $(seq 30); do xcrun simctl list devices available | grep -q "$P (" && break; sleep 5; done # the Mac can take a while to find its simulators
           xcrun simctl boot "$P"; xcrun simctl bootstatus "$P" -b > /dev/null
           xcrun simctl install "$P" "$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/Windsock.app"
           xcrun simctl status_bar "$P" override --time 9:41 --batteryState charged --batteryLevel 100
