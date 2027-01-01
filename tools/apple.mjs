@@ -41,4 +41,15 @@ try {
   }
   const app = (await api('/v1/apps?filter[bundleId]=app.windsock.flights')).data.find((a) => a.attributes.bundleId === 'app.windsock.flights');
   say('App Store Connect', app ? 'The app page exists' : 'No app page yet');
+  // Crashes that testers chose to send. Only the technical part is printed: nothing about who sent it
+  if (app) {
+    const l = (await api(`/v1/apps/${app.id}/betaFeedbackCrashSubmissions?limit=5&sort=-createdDate&fields[betaFeedbackCrashSubmissions]=createdDate,deviceModel,osVersion`)).data;
+    say('Crashes sent', `${l.length}`);
+    for (const c of l.slice(0, 3)) {
+      const text = (await api(`/v1/betaFeedbackCrashSubmissions/${c.id}/crashLog`)).data?.attributes?.logText ?? '', rows = text.split('\n');
+      console.log(`--- ${c.attributes.createdDate} iOS ${c.attributes.osVersion}`);
+      for (const r of rows.filter((r) => /^(Version|Exception|Termination|Triggered|Last Exception|VM Region)/.test(r))) console.log(r.slice(0, 300));
+      for (const mark of [/^Application Specific Information/, /^Last Exception Backtrace/, /^Thread \d+.*Crashed:/]) { const i = rows.findIndex((r) => mark.test(r)); if (i >= 0) console.log(rows.slice(i, i + 26).map((r) => r.slice(0, 220)).join('\n')); }
+    }
+  }
 } catch (e) { stop('Apple said no', e.message); }
