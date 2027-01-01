@@ -62,7 +62,11 @@ final class Screen: UIViewController, WKScriptMessageHandler, WKUIDelegate, WKNa
         print("page:", Int(Date.now.timeIntervalSince(born)), k, k == "map" ? String(b["t"]!.prefix(300)) : "", "front:", UIApplication.shared.applicationState == .active)
         #endif
         switch k {
-        case "ready": ready = true; back(); if let w = waiting { waiting = nil; DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { self.call("open", w) } }
+        case "ready": ready = true; back()
+            #if DEBUG
+            if CommandLine.arguments.contains("-roam") { DispatchQueue.main.asyncAfter(deadline: .now() + 6) { self.map.roam() } }
+            #endif
+            if let w = waiting { waiting = nil; DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { self.call("open", w) } }
         case "solid": if let s = try? JSONDecoder().decode(Glass.Solid.self, from: d) { page.solid = s }
         case "map": if let s = try? JSONDecoder().decode(FlightMap.Scene.self, from: d) { map.show(s) }
         case "flights": if let s = try? JSONDecoder().decode(Book.self, from: d) { s.save(); WidgetCenter.shared.reloadAllTimelines() }

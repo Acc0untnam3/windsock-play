@@ -69,6 +69,20 @@ final class FlightMap: UIView, MKMapViewDelegate {
         for c in l { x += cos(c.latitude * r) * cos(c.longitude * r); y += cos(c.latitude * r) * sin(c.longitude * r); z += sin(c.latitude * r) }
         return CLLocationCoordinate2D(latitude: atan2(z, hypot(x, y)) / r, longitude: atan2(y, x) / r)
     }
+    #if DEBUG
+    /// Flies about, near and far, to find anything that stops the app. Run with -roam
+    func roam(_ n: Int = 0) {
+        let at: [(Double, Double)] = [(51.47, -0.45), (41.67, 44.95), (38.78, -9.13), (40.64, -73.78), (-33.95, 151.18), (78.25, 15.5), (0, 179.9), (-77, 166), (25.25, 55.36), (35.55, 139.78)], far: [Double] = [40_000_000, 9_000_000, 1_500_000, 200_000, 30_000, 4_000, 900, 60_000, 3_000_000]
+        var i = task_vm_info_data_t(), c = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+        _ = withUnsafeMutablePointer(to: &i) { $0.withMemoryRebound(to: integer_t.self, capacity: Int(c)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &c) } }
+        print("roam:", n, "memory", i.phys_footprint / 1_048_576, "MB, overlays", map.overlays.count, "marks", map.annotations.count, "rain", rain != nil)
+        guard n < at.count * far.count else { return print("roam: done") }
+        let p = at[n / far.count]
+        map.setCamera(MKMapCamera(lookingAtCenter: CLLocationCoordinate2D(latitude: p.0, longitude: p.1), fromDistance: far[n % far.count], pitch: 0, heading: 0), animated: n % 2 == 0)
+        if n % 7 == 3, var s = now { s.pad = [[60, 900], [60, 400], [0, 0], [500, 500]][n / 7 % 4]; s.key += "\(n)"; DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { self.show(s) } }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.3) { self.roam(n + 1) }
+    }
+    #endif
     override func layoutSubviews() { super.layoutSubviews(); if let now { place(now) } }
 
     func mapView(_ m: MKMapView, rendererFor o: MKOverlay) -> MKOverlayRenderer {

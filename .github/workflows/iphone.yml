@@ -52,6 +52,10 @@ jobs:
           xcrun simctl launch --stdout="$RUNNER_TEMP/out2" --stderr="$RUNNER_TEMP/err2" "$P" $A -open a1
           for i in $(seq 45); do grep -q 'page: call' "$RUNNER_TEMP/out2" && break; sleep 2; done
           sleep 12; xcrun simctl io "$P" screenshot pics/app-2.png; ok second
+          xcrun simctl terminate "$P" $A || true
+          xcrun simctl launch --stdout="$RUNNER_TEMP/out3" --stderr="$RUNNER_TEMP/err3" "$P" $A -roam
+          for i in $(seq 110); do grep -q 'roam: done' "$RUNNER_TEMP/out3" && break; sleep 2; done; ok roaming
+          grep roam: "$RUNNER_TEMP/out3" | tail -100; tail -20 "$RUNNER_TEMP/err3"
           for f in out1 err1 out2 err2; do echo "--- $f"; cut -c1-500 "$RUNNER_TEMP/$f" | head -60; done
           python3 ios/crash.py "$R"
           ls pics
