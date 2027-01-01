@@ -20,7 +20,7 @@ final class FlightMap: UIView, MKMapViewDelegate {
     }
     private let map = MKMapView()
     private var now: Scene?, rain: MKTileOverlay?, placed = ""
-    private var around: Around!, marks: [Mark] = []
+    private var around: Around!, marks: [Mark] = [], routes: [MKPolyline] = []
     weak var host: UIViewController?
     private var kinds: [ObjectIdentifier: String] = [:] // what each route line stands for
     var picked: ((String) -> Void)?
@@ -45,8 +45,8 @@ final class FlightMap: UIView, MKMapViewDelegate {
         let was = now; now = s
         around.own = s.reg; around.mine = s.gates ?? []; around.on = s.planes ?? true
         if s.lines != was?.lines {
-            map.removeOverlays(map.overlays.filter { $0 is MKPolyline }); kinds = [:]
-            for l in s.lines { var c = [pt(l.a), pt(l.b)]; let r = MKGeodesicPolyline(coordinates: &c, count: 2); kinds[ObjectIdentifier(r)] = l.kind; map.addOverlay(r, level: .aboveRoads) }
+            map.removeOverlays(routes); routes = []; kinds = [:]
+            for l in s.lines { var c = [pt(l.a), pt(l.b)]; let r = MKGeodesicPolyline(coordinates: &c, count: 2); kinds[ObjectIdentifier(r)] = l.kind; routes.append(r); map.addOverlay(r, level: .aboveRoads) }
         }
         if s.rain != was?.rain {
             if let rain { map.removeOverlay(rain) }
@@ -97,11 +97,12 @@ final class FlightMap: UIView, MKMapViewDelegate {
         var i = task_vm_info_data_t(), c = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
         _ = withUnsafeMutablePointer(to: &i) { $0.withMemoryRebound(to: integer_t.self, capacity: Int(c)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &c) } }
         print("roam:", n, "memory", i.phys_footprint / 1_048_576, "MB, overlays", map.overlays.count, "marks", map.annotations.count, "rain", rain != nil)
+        if let j = map.annotations.compactMap({ $0 as? Jet }).first(where: { $0.route == nil && !$0.plane.down }), n % 3 == 0 { map.selectAnnotation(j, animated: false) }
         guard n < at.count * far.count else { return print("roam: done") }
         let p = at[n / far.count]
         map.setCamera(MKMapCamera(lookingAtCenter: CLLocationCoordinate2D(latitude: p.0, longitude: p.1), fromDistance: far[n % far.count], pitch: 0, heading: 0), animated: n % 2 == 0)
         if n % 7 == 3, var s = now { s.pad = [[60, 900], [60, 400], [0, 0], [500, 500]][n / 7 % 4]; s.key += "\(n)"; DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { self.show(s) } }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.3) { self.roam(n + 1) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) { self.roam(n + 1) }
     }
     #endif
     override func layoutSubviews() { super.layoutSubviews(); if let now { place(now) } }
@@ -111,7 +112,9 @@ final class FlightMap: UIView, MKMapViewDelegate {
         guard let l = o as? MKPolyline else { return MKOverlayRenderer(overlay: o) }
         let r = MKPolylineRenderer(polyline: l), hot = UIColor(red: 1, green: 92 / 255, blue: 38 / 255, alpha: 1)
         r.lineCap = .round
-        switch kinds[ObjectIdentifier(l)] ?? "" {
+        switch kinds[ObjectIdentifier(l)] ?? l.title ?? "" {
+        case "came": r.strokeColor = UIColor(red: 1, green: 225 / 255, blue: 130 / 255, alpha: 0.95); r.lineWidth = 3
+        case "goes": r.strokeColor = UIColor(red: 1, green: 225 / 255, blue: 130 / 255, alpha: 0.75); r.lineWidth = 2.5; r.lineDashPattern = [2, 7]
         case "main": r.strokeColor = hot; r.lineWidth = 5
         case "air": r.strokeColor = .white; r.lineWidth = 3
         case "flown": r.strokeColor = hot; r.lineWidth = 5
@@ -126,9 +129,10 @@ final class FlightMap: UIView, MKMapViewDelegate {
         guard let a = a as? Mark else { return nil }
         let v = m.dequeueReusableAnnotationView(withIdentifier: "dot", for: a) as? Dot; v?.draw(a.what); return v
     }
+    func mapView(_ m: MKMapView, didDeselect a: MKAnnotation) { if let j = a as? Jet { around.drop(j) } }
     func mapView(_ m: MKMapView, regionDidChangeAnimated animated: Bool) { around.moved() }
     func mapView(_ m: MKMapView, didSelect a: MKAnnotation) {
-        if a is Jet { return } // it has a callout of its own
+        if let j = a as? Jet { return around.pick(j) } // it has a callout of its own
         if #available(iOS 18, *), let f = a as? MKMapFeatureAnnotation {
             Task { [weak self] in
                 let i = try? await MKMapItemRequest(mapFeatureAnnotation: f).mapItem
