@@ -27,7 +27,11 @@ jobs:
         run: echo "m=$(date +%Y-%m)" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@v4
         with: { path: ~/gates, key: "gates-1-${{ steps.month.outputs.m }}", restore-keys: gates-1- }
-      - run: brew install xcodegen && ios/web.sh && mkdir -p ~/gates && ios/gates.sh ~/gates/gates.csv && cd ios && xcodegen generate
+      - uses: actions/cache@v4
+        with: { path: /usr/local/Cellar/xcodegen, key: xcodegen-1 }
+      # Installing it takes eight minutes, so it is kept from one build to the next
+      - run: ls /usr/local/Cellar/xcodegen/*/bin/xcodegen || brew install xcodegen; echo "$(ls -d /usr/local/Cellar/xcodegen/*/bin | tail -1)" >> "$GITHUB_PATH"
+      - run: ios/web.sh && mkdir -p ~/gates && ios/gates.sh ~/gates/gates.csv && cd ios && xcodegen generate
       - name: Build for the simulator
         run: |
           set -o pipefail
@@ -85,7 +89,11 @@ jobs:
         run: echo "m=$(date +%Y-%m)" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@v4
         with: { path: ~/gates, key: "gates-1-${{ steps.month.outputs.m }}", restore-keys: gates-1- }
-      - run: brew install xcodegen && ios/web.sh && mkdir -p ~/gates && ios/gates.sh ~/gates/gates.csv && cd ios && xcodegen generate
+      - uses: actions/cache@v4
+        with: { path: /usr/local/Cellar/xcodegen, key: xcodegen-1 }
+      # Installing it takes eight minutes, so it is kept from one build to the next
+      - run: ls /usr/local/Cellar/xcodegen/*/bin/xcodegen || brew install xcodegen; echo "$(ls -d /usr/local/Cellar/xcodegen/*/bin | tail -1)" >> "$GITHUB_PATH"
+      - run: ios/web.sh && mkdir -p ~/gates && ios/gates.sh ~/gates/gates.csv && cd ios && xcodegen generate
       - name: Build for iPhone
         run: |
           set -o pipefail
