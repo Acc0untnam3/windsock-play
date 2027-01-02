@@ -33,7 +33,7 @@ export function inbound(w, json, now) {
   }
   if (s.here || s.out || s.off || s.on) return;
   const r = home(w);
-  if (r && r > (s.dep || w.sd) + 10 * M) { s.ready = r; s.readyN = 2; s.readyAt = now; } else if (r) { delete s.ready; delete s.readyN; }
+  if (r && r > (s.dep || w.sd) + 5 * M) { s.ready = r; s.readyN = 2; s.readyAt = now; } else if (r) { delete s.ready; delete s.readyN; }
 }
 // When nobody says which plane it is: flights out and back usually have neighbouring numbers. The neighbour counts only if it
 // flies the same route the other way and lands in time to turn round
@@ -43,7 +43,7 @@ export function pairs(w, num, json) {
   return gap >= 25 * M && gap <= 3 * H ? { num, sd: ms(l.departure.scheduledTime), reg: txt(l.aircraft?.reg)?.toUpperCase() } : null;
 }
 // How long it needs on the ground: no longer than the airline itself allowed for
-const turnFor = w => { const full = (w.big ? 75 : 40) * M; return w.s.inb ? Math.min(full, Math.max((w.big ? 50 : 25) * M, w.sd - w.s.inb.sa)) : full; };
+const turnFor = w => { const full = (w.big ? 75 : 45) * M; return w.s.inb ? Math.min(full, Math.max((w.big ? 50 : 25) * M, w.sd - w.s.inb.sa)) : full; };
 const home = w => w.s.inb ? w.s.inb.a + turnFor(w) : 0;
 
 // The data service's answer, trusting recorded runway times and ignoring an arrival left behind by a late departure
@@ -94,7 +94,7 @@ export function see(w, p, now) {
     if (p.ground && da < 8) {
       if (s.away && !s.in) s.in = p.at;
       // It has reached you: now it only needs unloading and loading
-      if (s.ready) { s.here ||= p.at; s.ready = s.here + turnFor(w); if (s.ready <= (s.dep || w.sd) + 10 * M) { delete s.ready; delete s.readyN; } }
+      if (s.ready) { s.here ||= p.at; s.ready = s.here + turnFor(w); if (s.ready <= (s.dep || w.sd) + 5 * M) { delete s.ready; delete s.readyN; } }
       if (p.speed != null && p.speed < 4 && p.at > w.sd - 90 * M) s.parked = p.at;
       return;
     }
@@ -102,7 +102,7 @@ export function see(w, p, now) {
     // Still elsewhere: the earliest it could be back, unloaded and loaded again
     // Until it sets off, the timetable of the flight bringing it knows better
     const coming = s.inb && !(fast && p.at > s.inb.d - 5 * M), ready = coming ? home(w) : p.at + da / (fast ? Math.max(p.speed * 1.852, p.alt < 25000 && da > 400 ? 780 : 500) : 780) * H + (fast ? 12 : 35) * M + turnFor(w);
-    if (ready > (s.dep || w.sd) + 10 * M) { if (!s.readyAt || p.at - s.readyAt >= 5 * M) { s.readyN = (s.readyN || 0) + 1; s.readyAt = p.at; } s.ready = ready; } else { delete s.ready; delete s.readyN; }
+    if (ready > (s.dep || w.sd) + 5 * M) { if (!s.readyAt || p.at - s.readyAt >= 5 * M) { s.readyN = (s.readyN || 0) + 1; s.readyAt = p.at; } s.ready = ready; } else { delete s.ready; delete s.readyN; }
     return;
   }
   if (p.ground && da < 8 && !s.out && !s.off) { if (p.speed >= 4) s.out = p.at; else if (p.speed != null) s.parked = p.at; }
@@ -114,7 +114,7 @@ export function see(w, p, now) {
 
 // Best current times, gate to gate
 export function times(w, now) {
-  const s = w.s, told = s.dep || w.sd, real = s.out || (s.off ? s.off - TAXI : 0), guess = !real && s.ready && s.readyN > 1 && s.ready > told + 10 * M;
+  const s = w.s, told = s.dep || w.sd, real = s.out || (s.off ? s.off - TAXI : 0), guess = !real && s.ready && s.readyN > 1 && s.ready > told + 5 * M;
   let d = real || (guess ? s.ready : told);
   const wait = !real && !s.cancelled && now > d && now < d + 6 * H; if (wait) d = now;
   const e = s.on ? s.on + TAXI_IN : s.off && s.eta && (now - (s.etaAt || 0) < 90 * M || now < s.eta + 20 * M) ? s.eta : real ? Math.max(s.arr || 0, d + (w.sa - w.sd) * (s.arr ? .85 : .97)) : (s.arr && !guess && !wait ? s.arr : w.sa + Math.max(0, d - w.sd));
@@ -136,7 +136,7 @@ export function tell(w, now, next) {
   if (t.x) { delete t.x; o.push("No longer shown as cancelled. Check with the airline."); }
   if (!v.real) {
     const from = t.d || w.sd, late = v.d - w.sd;
-    if (!v.wait && Math.abs(v.d - from) >= (v.guess ? (t.d ? 25 : 15) : 10) * M) {
+    if (!v.wait && Math.abs(v.d - from) >= (v.guess ? (t.d ? 20 : w.sd - now < 2 * H ? 10 : 15) : 10) * M) {
       t.d = v.d; t.ea = v.e;
       const le = v.e - w.sa, due = ` Due at ${B(v.e)}${le >= 5 * M ? `, ${dur(le)} late` : ""}.`, li = s.inb && !s.here ? s.inb.a - s.inb.sa : 0;
       o.push(v.guess ? `Likely to leave about ${A(v.d)}. ${s.here ? "Your plane has only just arrived." : li >= 5 * M ? `Your plane is running ${dur(li)} late${s.inb.city ? ` from ${s.inb.city}` : ""}.` : `Your plane is still on its way to ${w.a.city}.`}` : late >= 5 * M ? `Now leaving at ${A(v.d)}, ${dur(late)} late.${due}` : `Back to leaving at ${A(v.d)}.${due}`);
