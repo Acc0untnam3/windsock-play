@@ -269,7 +269,9 @@ final class Routes {
         }
     }
     func find(_ callsign: String, near c: CLLocationCoordinate2D) -> Route? {
-        guard let s = line(callsign)?.split(separator: "-").compactMap({ ports[String($0)] }), s.count > 1 else { return nil }
+        // EVA031 on the radio is listed as EVA31
+        let plain = callsign.replacingOccurrences(of: "^([A-Z]{3})0+(?=[0-9])", with: "$1", options: .regularExpression)
+        guard let s = (line(callsign) ?? line(plain))?.split(separator: "-").compactMap({ ports[String($0)] }), s.count > 1 else { return nil }
         func km(_ a: CLLocationCoordinate2D, _ b: CLLocationCoordinate2D) -> Double { CLLocation(latitude: a.latitude, longitude: a.longitude).distance(from: CLLocation(latitude: b.latitude, longitude: b.longitude)) / 1000 }
         // On a flight with a stop, the leg it is least out of the way for
         let legs = (0..<(s.count - 1)).map { i -> (Double, Double, Int) in let l = km(s[i].at, s[i + 1].at); return (km(s[i].at, c) + km(c, s[i + 1].at) - l, l, i) }
