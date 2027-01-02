@@ -5,7 +5,8 @@ import UIKit
 @MainActor final class Around {
     private weak var map: MKMapView?
     private var jets: [String: Jet] = [:], gates: [Spot] = [], busy = false, last = Date.distantPast, quiet = Date.distantPast, good = Date.distantPast, where_ = MKMapPoint(), timer: Timer?, soon: DispatchWorkItem?
-    private var spots: [Int: [(CLLocationCoordinate2D, String)]] = [:]
+    private struct Place { let at: CLLocationCoordinate2D; let name: String; let stand: Bool }
+    private var spots: [Int: [Place]] = [:]
     var on = true { didSet { if on != oldValue { on ? ask() : clear() } } }
     /// Registration of the flight on show, which is already drawn larger
     var own: String?
@@ -19,11 +20,11 @@ import UIKit
         DispatchQueue.global(qos: .utility).async {
             _ = Routes.shared
             guard let u = Bundle.main.url(forResource: "gates", withExtension: "csv", subdirectory: "Web"), let t = try? String(contentsOf: u, encoding: .utf8) else { return }
-            var d: [Int: [(CLLocationCoordinate2D, String)]] = [:]
+            var d: [Int: [Place]] = [:]
             for l in t.split(whereSeparator: \.isNewline) {
-                let p = l.split(separator: ",", maxSplits: 2)
-                guard p.count == 3, let a = Double(p[0]), let o = Double(p[1]), abs(a) < 85, abs(o) <= 180, p[2].count < 7 else { continue }
-                d[Self.cell(a, o), default: []].append((.init(latitude: a, longitude: o), p[2].replacingOccurrences(of: "\"", with: "")))
+                let p = l.split(separator: ",", maxSplits: 3)
+                guard p.count == 4, let a = Double(p[0]), let o = Double(p[1]), abs(a) < 85, abs(o) <= 180 else { continue }
+                d[Self.cell(a, o), default: []].append(Place(at: .init(latitude: a, longitude: o), name: String(p[3]), stand: p[2] == "s"))
             }
             DispatchQueue.main.async { [d] in self.spots = d; self.drawGates(again: true) }
         }
@@ -38,10 +39,25 @@ import UIKit
         let km = c.distance(to: MKMapPoint(x: r.minX, y: r.minY)) / 1000, at = c.coordinate
         return km.isFinite && CLLocationCoordinate2DIsValid(at) ? (at, km) : nil
     }
+    /// Called all the while the map moves, so what belongs in view is there before it stops
+    func moving() {
+        let now = Date.now
+        guard now.timeIntervalSince(drawn) > 0.12 else { return }
+        drawn = now; drawGates(); ground()
+        if now.timeIntervalSince(last) > 1.5 { ask(moved: true) }
+    }
     func moved() {
-        TouchWindow.whenClear("gates") { [weak self] in self?.drawGates() }
+        drawGates(); ground()
         soon?.cancel(); let w = DispatchWorkItem { [weak self] in self?.ask(moved: true) }; soon = w
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: w)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2, execute: w)
+    }
+    private var drawn = Date.distantPast, low = false, latest: [Plane] = [], reach = 0.0, again = false
+    /// Planes on the ground come and go with the zoom, from the answer already here
+    private func ground() {
+        let l = (view()?.1 ?? 999) < 12
+        guard l != low else { return }
+        low = l
+        TouchWindow.whenClear("planes") { [weak self] in if let self, self.on, !self.latest.isEmpty { self.draw(self.latest, near: self.where_.coordinate, ground: self.low) } }
     }
 
     // MARK: planes, straight from adsb.lol, which is free and uses none of the flight data allowance
@@ -64,15 +80,18 @@ import UIKit
         guard v != nil || picked != nil else { return }
         // Little moves wait for the next turn
         let km = v?.1 ?? 999, gap = now.timeIntervalSince(last)
-        if busy || now < quiet || gap < (moved ? 2 : km < 20 ? 6.5 : 9.5) { return }
-        if moved, let v, MKMapPoint(v.0).distance(to: where_) < km * 250, gap < 9.5 { return }
+        if busy { if moved { again = true }; return }
+        if now < quiet || gap < (moved ? 1.4 : km < 20 ? 6.5 : 9.5) { return }
+        // The last answer reached past the edges, so most moves need no new one
+        if moved, let v, MKMapPoint(v.0).distance(to: where_) / 1000 + km < reach, gap < 9.5 { return }
         busy = true; last = now
         // Zoomed right out with a plane chosen, only that one is followed
         let path: String
         if let (c, km) = v {
-            where_ = MKMapPoint(c)
-            path = String(format: "/v2/lat/%.3f/lon/%.3f/dist/%d", locale: Locale(identifier: "en_US_POSIX"), c.latitude, c.longitude, min(75, max(3, Int((km / 1.852).rounded(.up)) + 1)))
-        } else { path = "/v2/hex/" + (picked!.plane.hex.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "") }
+            let nm = min(80, max(8, Int((km * 1.7 / 1.852).rounded(.up)) + 1))
+            where_ = MKMapPoint(c); reach = Double(nm) * 1.852
+            path = String(format: "/v2/lat/%.3f/lon/%.3f/dist/%d", locale: Locale(identifier: "en_US_POSIX"), c.latitude, c.longitude, nm)
+        } else { reach = 0; path = "/v2/hex/" + (picked!.plane.hex.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "") }
         Task { [weak self] in
             let (code, data) = await Self.get(path), a = code == 200 ? try? JSONDecoder().decode(Answer.self, from: data) : nil
             guard let self else { return }
@@ -83,7 +102,9 @@ import UIKit
             guard let a else { self.quiet = .now + (code == 429 ? 45 : 8); return }
             self.good = .now
             let l = a.ac ?? []; l.forEach { $0.heard = .now - min(60, $0.seen_pos ?? 0) }
-            TouchWindow.whenClear("planes") { [weak self] in if let self, self.on { self.draw(l, near: v?.0, ground: km < 12) } }
+            self.latest = v == nil ? [] : l
+            TouchWindow.whenClear("planes") { [weak self] in if let self, self.on { self.low = (self.view()?.1 ?? 999) < 12; self.draw(l, near: v?.0, ground: self.low) } }
+            if self.again { self.again = false; self.moved() }
         }
     }
     private func draw(_ l: [Plane], near c: CLLocationCoordinate2D?, ground: Bool) {
@@ -94,7 +115,7 @@ import UIKit
             guard let a = p.lat, let o = p.lon, (p.seen_pos ?? 0) < 60 else { continue }
             let at = CLLocationCoordinate2D(latitude: a, longitude: o)
             guard CLLocationCoordinate2DIsValid(at), me == nil || p.r?.replacingOccurrences(of: "-", with: "").uppercased() != me else { continue }
-            if p.down && (!ground || p.t == nil || p.category?.hasPrefix("C") == true) && p.hex != picked?.plane.hex { continue } // airport vans report too
+            if p.down && (!ground || p.van) && p.hex != picked?.plane.hex { continue } // airport vans and masts report too
             keep.append((mid.map { MKMapPoint(at).distance(to: $0) } ?? 0, p, at))
         }
         keep.sort { $0.0 < $1.0 }
@@ -154,19 +175,36 @@ import UIKit
     private func drawGates(again: Bool = false) {
         guard let map else { return }
         var want: [Spot] = []
+        let had = Dictionary(gates.map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
         if let (c, km) = view(), km < 12 {
-            let r = map.visibleMapRect, a = Int(floor((c.latitude + 90) * 10)), o = Int(floor((c.longitude + 180) * 10))
-            for i in -1...1 { for j in -1...1 { for (at, n) in spots[(a + i) * 4000 + o + j] ?? [] where r.contains(MKMapPoint(at)) {
-                let hot = mine.contains { $0.fits(n, at) }
-                if hot || km < 2.2 { want.append(Spot(at, n, hot)) }
+            let v = map.visibleMapRect, r = v.insetBy(dx: -v.width * 0.3, dy: -v.height * 0.2), points = map.bounds.width / v.width
+            let a = Int(floor((c.latitude + 90) * 10)), o = Int(floor((c.longitude + 180) * 10))
+            var l: [(Int, Spot)] = []
+            for i in -1...1 { for j in -1...1 { for s in spots[(a + i) * 4000 + o + j] ?? [] where r.contains(MKMapPoint(s.at)) {
+                let hot = !s.stand && mine.contains { $0.fits(s.name, s.at) }
+                guard hot || km < (s.stand ? 1.3 : 2.6) else { continue }
+                let n = Spot(s.at, s.name, hot, s.stand)
+                l.append((hot ? 0 : (s.stand ? 3 : 1) + (had[n.key] == nil ? 1 : 0), n))
             } } }
-            if want.count > 220 { want = Array(want.filter(\.hot) + want.filter { !$0.hot }.prefix(220)) }
+            // Yours first, then gates, then stands. One that would sit on another waits until there is room
+            l.sort { $0.0 < $1.0 }
+            var used: [Int: [(Double, Double, Double)]] = [:]
+            for (_, s) in l where want.count < 260 {
+                let p = MKMapPoint(s.coordinate), x = (p.x - v.minX) * points, y = (p.y - v.minY) * points, w = s.hot ? 44.0 : 5 + Double(s.name.count) * 3.6, gx = Int(floor(x / 60)), gy = Int(floor(y / 60))
+                let full = (-1...1).contains { i in (-1...1).contains { j in (used[(gx + i) * 1000 + gy + j] ?? []).contains { abs($0.0 - x) < $0.2 + w && abs($0.1 - y) < 17 } } }
+                if full && !s.hot { continue }
+                used[gx * 1000 + gy, default: []].append((x, y, w)); want.append(s)
+            }
         }
-        let had = Dictionary(gates.map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a }), need = Set(want.map(\.key))
-        map.removeAnnotations(gates.filter { !need.contains($0.key) })
-        let new = Dictionary(want.map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a }).filter { had[$0.key] == nil }
-        map.addAnnotations(Array(new.values))
-        gates = had.values.filter { need.contains($0.key) } + new.values
+        let need = Set(want.map(\.key)), new = Dictionary(want.map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a }).filter { had[$0.key] == nil }
+        if !new.isEmpty { map.addAnnotations(Array(new.values)) }
+        gates = Array(had.values) + new.values
+        // Nothing is taken away while a finger is down
+        TouchWindow.whenClear("gates") { [weak self] in
+            guard let self else { return }
+            let gone = self.gates.filter { !need.contains($0.key) }
+            if !gone.isEmpty { self.map?.removeAnnotations(gone); self.gates.removeAll { !need.contains($0.key) } }
+        }
     }
 }
 
@@ -237,6 +275,7 @@ final class Plane: Decodable {
         lat = n(.lat); lon = n(.lon); gs = n(.gs); track = n(.track); true_heading = n(.true_heading); track_rate = n(.track_rate); baro_rate = n(.baro_rate); seen_pos = n(.seen_pos)
         alt = n(.alt_baro); down = s(.alt_baro) == "ground"
     }
+    var van: Bool { t == nil || ["GND", "TWR", "SERV"].contains(t!) || category?.hasPrefix("C") == true }
     var name: String { flight.flatMap { $0.isEmpty ? nil : $0 } ?? r ?? "Unknown" }
     var about: String {
         let what = [t, r].compactMap { $0 }.filter { !$0.isEmpty && $0 != name }.joined(separator: ", ")
@@ -281,9 +320,9 @@ final class Jet: NSObject, MKAnnotation {
 }
 final class JetView: MKAnnotationView {
     private static var kept: [String: UIImage] = [:]
-    private static func picture(_ z: CGFloat, _ down: Bool) -> UIImage? {
-        let k = "\(z) \(down)"; if let i = kept[k] { return i }
-        let i = UIImage(systemName: "airplane", withConfiguration: UIImage.SymbolConfiguration(pointSize: z, weight: .bold))?.withTintColor(down ? .white : UIColor(red: 1, green: 225 / 255, blue: 130 / 255, alpha: 1), renderingMode: .alwaysOriginal)
+    private static func picture(_ z: CGFloat, _ down: Bool, _ sure: Bool) -> UIImage? {
+        let k = "\(z) \(down) \(sure)"; if let i = kept[k] { return i }
+        let i = UIImage(systemName: sure ? "airplane" : "airplane.circle.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: z, weight: .bold))?.withTintColor(down ? .white : UIColor(red: 1, green: 225 / 255, blue: 130 / 255, alpha: 1), renderingMode: .alwaysOriginal)
         kept[k] = i; return i
     }
     private let icon = UIImageView(), note = UILabel()
@@ -298,30 +337,30 @@ final class JetView: MKAnnotationView {
     required init?(coder: NSCoder) { fatalError() }
     func draw(_ j: Jet) {
         let p = j.plane, z = p.size
-        icon.image = Self.picture(z, p.down); zPriority = .init(Float(200 + z))
+        let way_ = p.down ? p.true_heading ?? p.track : p.track ?? p.true_heading
+        icon.image = Self.picture(z, p.down, way_ != nil); zPriority = .init(Float(200 + z))
         let l = j.route?.stops ?? [], way = l.count == 2 ? "From \(l[0].words)\nTo \(l[1].words)" : j.route == nil ? " \n " : "Route not known"
         note.text = way + "\n" + p.about
-        icon.transform = CGAffineTransform(rotationAngle: ((p.down ? p.true_heading ?? p.track : p.track ?? p.true_heading) ?? 90) * .pi / 180 - .pi / 2)
+        icon.transform = CGAffineTransform(rotationAngle: (way_ ?? 90) * .pi / 180 - .pi / 2)
         accessibilityLabel = "Plane \(p.name)"
     }
 }
 final class Spot: NSObject, MKAnnotation {
-    let coordinate: CLLocationCoordinate2D, name: String, hot: Bool
-    init(_ c: CLLocationCoordinate2D, _ n: String, _ h: Bool) { coordinate = c; name = n; hot = h }
-    var key: String { "\(name) \(coordinate.latitude) \(coordinate.longitude) \(hot)" }
+    let coordinate: CLLocationCoordinate2D, name: String, hot: Bool, stand: Bool, key: String
+    init(_ c: CLLocationCoordinate2D, _ n: String, _ h: Bool, _ s: Bool) { coordinate = c; name = n; hot = h; stand = s; key = "\(n) \(c.latitude) \(c.longitude) \(h)" }
 }
 final class GateView: MKAnnotationView {
     private let text = UILabel()
     override init(annotation: MKAnnotation?, reuseIdentifier: String?) {
         super.init(annotation: annotation, reuseIdentifier: reuseIdentifier)
-        text.textAlignment = .center; text.clipsToBounds = true; addSubview(text); canShowCallout = false; isEnabled = false; collisionMode = .rectangle
+        text.textAlignment = .center; text.clipsToBounds = true; addSubview(text); canShowCallout = false; isEnabled = false; collisionMode = .none; displayPriority = .required
     }
     required init?(coder: NSCoder) { fatalError() }
     func draw(_ s: Spot) {
         text.text = s.hot ? "Gate \(s.name)" : s.name; text.font = UIFont(name: "Archivo-SemiBold", size: s.hot ? 17 : 11) ?? .boldSystemFont(ofSize: s.hot ? 17 : 11)
-        text.textColor = UIColor(red: 6 / 255, green: 24 / 255, blue: 42 / 255, alpha: 1); text.backgroundColor = s.hot ? UIColor(red: 1, green: 200 / 255, blue: 46 / 255, alpha: 1) : UIColor(white: 1, alpha: 0.9)
+        text.textColor = s.stand ? .white : UIColor(red: 6 / 255, green: 24 / 255, blue: 42 / 255, alpha: 1); text.backgroundColor = s.stand ? UIColor(red: 6 / 255, green: 24 / 255, blue: 42 / 255, alpha: 0.72) : s.hot ? UIColor(red: 1, green: 200 / 255, blue: 46 / 255, alpha: 1) : UIColor(white: 1, alpha: 0.9)
         text.sizeToFit(); let z = CGSize(width: text.bounds.width + (s.hot ? 16 : 8), height: text.bounds.height + (s.hot ? 8 : 3))
         frame.size = z; text.frame = CGRect(origin: .zero, size: z); text.layer.cornerRadius = s.hot ? 6 : 4
-        displayPriority = s.hot ? .required : .defaultLow; zPriority = .init(s.hot ? 800 : 100); accessibilityLabel = "Gate \(s.name)"
+        zPriority = .init(s.hot ? 800 : s.stand ? 90 : 100); accessibilityLabel = s.stand ? "Stand \(s.name)" : "Gate \(s.name)"
     }
 }

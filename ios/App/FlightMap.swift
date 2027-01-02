@@ -130,7 +130,13 @@ final class FlightMap: UIView, MKMapViewDelegate {
         let v = m.dequeueReusableAnnotationView(withIdentifier: "dot", for: a) as? Dot; v?.draw(a.what); return v
     }
     func mapView(_ m: MKMapView, didDeselect a: MKAnnotation) { if let j = a as? Jet { around.drop(j) } }
-    func mapView(_ m: MKMapView, regionDidChangeAnimated animated: Bool) { around.moved() }
+    func mapView(_ m: MKMapView, regionDidChangeAnimated animated: Bool) { around.moved(); thin() }
+    func mapViewDidChangeVisibleRegion(_ m: MKMapView) { around.moving() }
+    /// Down among the gates, the routes fade so they don't cover them
+    private func thin() {
+        let a: CGFloat = map.visibleMapRect.width < 60_000 ? 0.25 : 1
+        for l in routes { if let r = map.renderer(for: l), r.alpha != a { r.alpha = a; r.setNeedsDisplay() } }
+    }
     func mapView(_ m: MKMapView, didSelect a: MKAnnotation) {
         if let j = a as? Jet { return around.pick(j) } // it has a callout of its own
         if #available(iOS 18, *), let f = a as? MKMapFeatureAnnotation {
