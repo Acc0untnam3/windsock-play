@@ -50,11 +50,13 @@ extension Flight {
         switch phase(now) {
         case .cancelled: return ("", "Cancelled")
         case .waiting: return ("Waiting to leave", clock(d.date, zoneA))
-        case .before, .taxi: return (guess ? "Departs in about" : "Departs in", span(leaves.timeIntervalSince(now)))
-        case .air: return ("Lands in", span(lands.timeIntervalSince(now)))
+        case .before, .taxi: return ((guess ? "Likely to leave" : "Departs") + on(leaves, zoneA, now), clock(leaves, zoneA))
+        case .air: return ("Lands", clock(lands, zoneB))
         case .landed: return ("", "LANDED")
         }
     }
+    /// The day, unless it is today there
+    func on(_ d: Date, _ z: TimeZone, _ now: Date) -> String { day(d, z) == day(now, z) ? "" : " \(day(d, z))" }
     /// Short word on how it is going, and whether that is good news
     func state(_ now: Date) -> (String, Mood) {
         let p = phase(now), late = p == .before || p == .waiting ? max(lateD, 0) : lateA

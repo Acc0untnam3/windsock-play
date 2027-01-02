@@ -72,7 +72,7 @@ private struct Count: View {
 private struct Small: View {
     var f: Flight, now: Date
     var body: some View {
-        let p = f.phase(now), k = f.keys(now).first { $0.value != "Not shown yet" }, out = p == .before || p == .waiting || p == .cancelled
+        let p = f.phase(now), k = f.keys(now).first { $0.value != "Not shown yet" }, out = p == .air || p == .cancelled
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 0) {
                 let s = f.state(now)
@@ -95,26 +95,43 @@ private struct Small: View {
     }
 }
 
-private struct End: View {
-    var f: Flight, out: Bool, size: CGFloat, full = false
+/// Both ends of the flight, like a line on a departure board
+private struct Line: View {
+    var f: Flight, now: Date, size: CGFloat, full = false
     var body: some View {
-        let late = out ? f.lateD : f.lateA, z = out ? f.zoneA : f.zoneB, t = out ? f.leaves : f.lands, side: HorizontalAlignment = out ? .leading : .trailing
-        VStack(alignment: side, spacing: size * 0.06) {
-            if full { Text(out ? f.from : f.to).font(.board(size * 1.25)).foregroundStyle(.white) }
-            if full { Text(out ? f.fromCity : f.toCity).font(.geist(13)).foregroundStyle(.white.opacity(0.85)).lineLimit(1).minimumScaleFactor(0.7) }
-            Text(clock(t, z)).font(.board(size)).foregroundStyle(late >= 5 ? Color(0xFFD23F) : .white)
+        HStack(alignment: .center, spacing: full ? 9 : 8) {
+            end(true)
+            VStack(spacing: 3) {
+                Sock(p: f.progress(now))
+                Text(f.phase(now) == .air ? "\(span(now.timeIntervalSince(f.leaves))) flown" : span(f.lands.timeIntervalSince(f.leaves))).font(.geist(full ? 12 : 11)).foregroundStyle(.white.opacity(0.8)).lineLimit(1).minimumScaleFactor(0.7)
+            }.frame(maxWidth: .infinity)
+            end(false)
+        }
+    }
+    private func word(_ out: Bool) -> String {
+        let p = f.phase(now)
+        if out { return p == .air || p == .landed ? "Left" : p == .waiting ? "Waiting to leave" : f.guess ? "Likely to leave" : "Departs" }
+        return p == .landed ? "Landed" : "Lands"
+    }
+    private func end(_ out: Bool) -> some View {
+        let late = out ? f.lateD : f.lateA, z = out ? f.zoneA : f.zoneB, t = out ? f.leaves : f.lands, side: HorizontalAlignment = out ? .leading : .trailing, when = f.on(t, z, now)
+        return VStack(alignment: side, spacing: full ? 4 : 3) {
+            if full {
+                Text(out ? f.from : f.to).font(.board(27)).foregroundStyle(.white)
+                Text(out ? f.fromCity : f.toCity).font(.geist(13)).foregroundStyle(.white.opacity(0.85)).lineLimit(1).minimumScaleFactor(0.7)
+                Spacer().frame(height: 3)
+            }
+            Text(word(out)).font(.geist(12)).foregroundStyle(.white.opacity(0.82)).lineLimit(1)
+            Flaps(text: clock(t, z), size: size, ink: late >= 5 ? Color(0xFFD23F) : .white)
             HStack(spacing: 5) {
                 if !full { Text(out ? f.from : f.to).font(.geist(13, .semibold)).foregroundStyle(.white) }
                 if abs(late) >= 1 { Text(clock((out ? f.sd : f.sa).date, z)).strikethrough().font(.geist(12)).foregroundStyle(.white.opacity(0.75)) }
-                if full { Text(day(t, z)).font(.geist(12)).foregroundStyle(.white.opacity(0.75)).lineLimit(1) }
+                if !when.isEmpty && (full || abs(late) < 1) { Text(when.trimmingCharacters(in: .whitespaces)).font(.geist(12)).foregroundStyle(.white.opacity(0.8)).lineLimit(1) }
+                else if !full, abs(late) < 1, let x = out ? f.dt : f.at { Text(x.replacingOccurrences(of: "Terminal ", with: "T")).font(.geist(12)).foregroundStyle(.white.opacity(0.85)).lineLimit(1) }
             }
-            if let x = out ? f.dt : f.at, full || abs(late) < 1 { Text(x.replacingOccurrences(of: "Terminal ", with: full ? "Terminal " : "T")).font(.geist(12)).foregroundStyle(.white.opacity(0.85)).lineLimit(1) }
-        }
+            if full, let x = out ? f.dt : f.at { Text(x.count < 3 ? "Terminal \(x)" : x).font(.geist(12)).foregroundStyle(.white.opacity(0.85)).lineLimit(1) }
+        }.fixedSize()
     }
-}
-
-private func middle(_ f: Flight, _ now: Date) -> String {
-    f.phase(now) == .air ? "\(span(now.timeIntervalSince(f.leaves))) flown" : span(f.lands.timeIntervalSince(f.leaves))
 }
 
 private struct Medium: View {
@@ -124,24 +141,16 @@ private struct Medium: View {
             VStack(alignment: .leading, spacing: 0) {
                 Name(f: f, now: now, size: 14, long: true)
                 Spacer(minLength: 2)
-                HStack(alignment: .center, spacing: 12) {
-                    Count(f: f, now: now, size: 33)
-                    Spacer(minLength: 0)
-                    HStack(alignment: .center, spacing: 7) {
-                        End(f: f, out: true, size: 20)
-                        VStack(spacing: 2) { Sock(p: f.progress(now)).frame(width: 46); Text(span(f.lands.timeIntervalSince(f.leaves))).font(.geist(10.5)).foregroundStyle(.white.opacity(0.75)).lineLimit(1) }
-                        End(f: f, out: false, size: 20)
-                    }.fixedSize()
-                }
+                if f.cancelled { Count(f: f, now: now, size: 33) } else { Line(f: f, now: now, size: 32) }
                 Spacer(minLength: 2)
-            }.padding(EdgeInsets(top: 13, leading: 16, bottom: 6, trailing: 14))
+            }.padding(EdgeInsets(top: 12, leading: 16, bottom: 5, trailing: 14))
             Tear()
             HStack(alignment: .top, spacing: 20) {
                 let l = Array(f.keys(now).prefix(4))
                 if l.isEmpty { Text(f.cancelled ? "Ask the airline to move you to another flight." : "\(f.fromCity) to \(f.toCity), \(day(f.leaves, f.zoneA))").font(.geist(13)).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.8) }
                 ForEach(l, id: \.self) { KeyView(k: $0, size: 19) }
                 Spacer(minLength: 0)
-            }.padding(EdgeInsets(top: 7, leading: 16, bottom: 11, trailing: 16)).frame(minHeight: 50).background(Color.deep)
+            }.padding(EdgeInsets(top: 6, leading: 16, bottom: 10, trailing: 16)).frame(minHeight: 48).background(Color.deep)
         }
     }
 }
@@ -155,13 +164,9 @@ private struct Large: View {
             VStack(alignment: .leading, spacing: 0) {
                 Name(f: f, now: now, size: 15, long: true)
                 Spacer(minLength: 4)
-                Count(f: f, now: now, size: 40)
-                Spacer(minLength: 5)
-                HStack(alignment: .center, spacing: 10) {
-                    End(f: f, out: true, size: 21, full: true)
-                    VStack(spacing: 3) { Sock(p: f.progress(now)); Text(middle(f, now)).font(.geist(12)).foregroundStyle(.white.opacity(0.8)).lineLimit(1) }
-                    End(f: f, out: false, size: 21, full: true)
-                }
+                if f.cancelled { Count(f: f, now: now, size: 38); Spacer(minLength: 4) }
+                Line(f: f, now: now, size: f.cancelled ? 26 : 41, full: true)
+                Spacer(minLength: 4)
             }.padding(EdgeInsets(top: 14, leading: 18, bottom: 9, trailing: 16))
             Tear()
             VStack(alignment: .leading, spacing: 6) {
@@ -197,7 +202,7 @@ private struct Inline: View {
     let f: Flight?
     let now: Date
     var body: some View {
-        if let f { let h = f.headline(now); Label(h.0.isEmpty ? "\(f.num) \(h.1.lowercased())" : "\(f.num) \(h.0.lowercased().replacingOccurrences(of: "departs in", with: "in")) \(h.1)", systemImage: "airplane") } else { Label("No flights", systemImage: "airplane") }
+        if let f { let h = f.headline(now); Label(h.0.isEmpty ? "\(f.num) \(h.1.lowercased())" : "\(f.num) \(h.0.lowercased()) \(h.1)", systemImage: "airplane") } else { Label("No flights", systemImage: "airplane") }
     }
 }
 private struct Ring: View {
@@ -207,7 +212,7 @@ private struct Ring: View {
         if let f {
             let air = f.phase(now) == .air, left = f.leaves.timeIntervalSince(now)
             Gauge(value: air ? f.progress(now) : f.phase(now) == .landed ? 1 : max(0, 1 - left / 86400)) { Image(systemName: "airplane") } currentValueLabel: {
-                Text(f.phase(now) == .cancelled ? "Off" : f.phase(now) == .landed ? "Here" : span(air ? f.lands.timeIntervalSince(now) : left).split(separator: " ").first.map(String.init) ?? "").font(.board(17)).minimumScaleFactor(0.6)
+                Text(f.phase(now) == .cancelled ? "Off" : f.phase(now) == .landed ? "Here" : air ? clock(f.lands, f.zoneB) : left > 86400 ? day(f.leaves, f.zoneA).split(separator: " ").dropFirst().joined(separator: " ") : clock(f.leaves, f.zoneA)).font(.board(17)).minimumScaleFactor(0.5).lineLimit(1)
             }.gaugeStyle(.accessoryCircular)
         } else { ZStack { AccessoryWidgetBackground(); Image(systemName: "airplane").font(.title3) } }
     }
@@ -221,7 +226,7 @@ private struct Strip: View {
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 4) { Image(systemName: "airplane").font(.system(size: 11)); Text(f.num).font(.geist(14, .semibold)); Text(s.0).font(.geist(13)).opacity(0.8) }.widgetAccentable()
                 Text(h.0.isEmpty ? h.1.capitalized : "\(h.0) \(h.1)").font(.board(17)).lineLimit(1).minimumScaleFactor(0.7)
-                Text("\(f.from) \(clock(f.leaves, f.zoneA)) to \(f.to)\(k.map { ", \($0.name.lowercased()) \($0.value)" } ?? " \(clock(f.lands, f.zoneB))")").font(.geist(13)).lineLimit(1).minimumScaleFactor(0.7)
+                Text("\(f.from) to \(f.to)\(f.phase(now) == .air ? "" : " \(clock(f.lands, f.zoneB))")\(k.map { ", \($0.name.lowercased()) \($0.value)" } ?? "")").font(.geist(13)).lineLimit(1).minimumScaleFactor(0.7)
             }.frame(maxWidth: .infinity, alignment: .leading)
         } else { VStack(alignment: .leading) { Text("Airsock").font(.geist(14, .semibold)); Text("Nothing booked").font(.board(17)) }.frame(maxWidth: .infinity, alignment: .leading) }
     }

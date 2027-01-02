@@ -32,12 +32,12 @@ struct Paint {
 
 /// Departure-board tiles. Letters such as h and m stand between them without a tile
 struct Flaps: View {
-    var text: String, size: CGFloat
+    var text: String, size: CGFloat, ink = Color.white
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: size * 0.05) {
             ForEach(Array(text.enumerated()), id: \.offset) { _, c in
                 if c.isNumber || c.isUppercase {
-                    Text(String(c)).font(.board(size)).foregroundStyle(.white).frame(width: size * 0.62, height: size * 1.12)
+                    Text(String(c)).font(.board(size)).foregroundStyle(ink).frame(width: size * 0.62, height: size * 1.12)
                         .background { ZStack { RoundedRectangle(cornerRadius: size * 0.1).fill(Color(0x0A1A2B)); VStack(spacing: 0) { Color.white.opacity(0.09); Color.clear }.clipShape(RoundedRectangle(cornerRadius: size * 0.1)) } }
                         .overlay { Rectangle().fill(Color.black.opacity(0.55)).frame(height: max(1, size * 0.03)) }
                 } else if c == " " { Spacer().frame(width: size * 0.08) } else {
