@@ -28,6 +28,7 @@ export function inbound(w, json, now) {
     const d = x.l.departure, a = x.l.arrival, sd = ms(d.scheduledTime), off = ms(d.runwayTime), dep = off ? off - TAXI : ms(d.revisedTime) || sd, on = ms(a.runwayTime), ra = ms(a.revisedTime), pa = ms(a.predictedTime);
     // An arrival time left behind by a late departure is moved along with it
     const said = ra || (pa && pa + TAXI_IN) || x.sa, late = sd ? Math.max(0, dep - sd) : 0;
+    if (on && on <= now + 2 * M && !s.in) s.in = on;
     s.inb = { a: on ? on + TAXI_IN : Math.abs(said - x.sa) < 5 * M ? x.sa + late : said, sa: x.sa, d: dep, at: now, city: txt(d.airport?.municipalityName || d.airport?.shortName || d.airport?.name) };
   }
   if (s.here || s.out || s.off || s.on) return;
@@ -61,7 +62,7 @@ export function read(w, json, now) {
   for (const [k, v] of [["dt", d.terminal], ["dg", d.gate], ["at", a.terminal], ["ag", a.gate], ["belt", a.baggageBelt], ["air", x.airline?.name]]) if (txt(v)) s[k] = txt(v);
   const reg = txt(x.aircraft?.reg)?.toUpperCase();
   if (reg) delete s.maybe;
-  if (reg && reg !== s.reg) { s.reg = reg; for (const k of ["ready", "readyN", "readyAt", "here", "parked", "pos", "inb"]) delete s[k]; }
+  if (reg && reg !== s.reg) { s.reg = reg; for (const k of ["ready", "readyN", "readyAt", "here", "parked", "pos", "inb", "in", "away", "low"]) delete s[k]; }
 }
 
 // What the airport itself says, at either end. It beats an older answer from the data service
@@ -91,11 +92,13 @@ export function see(w, p, now) {
   const going = fast && !!p.track && p.at >= w.sd - 5 * M && da > 40 && db < all - 30 && turn < 60, mine = s.out || s.off || parked || going;
   if (!mine) {
     if (p.ground && da < 8) {
+      if (s.away && !s.in) s.in = p.at;
       // It has reached you: now it only needs unloading and loading
       if (s.ready) { s.here ||= p.at; s.ready = s.here + turnFor(w); if (s.ready <= (s.dep || w.sd) + 10 * M) { delete s.ready; delete s.readyN; } }
       if (p.speed != null && p.speed < 4 && p.at > w.sd - 90 * M) s.parked = p.at;
       return;
     }
+    s.away = p.at; if (!p.ground && da < 15 && p.alt < 4000) s.low = p.at; else delete s.low;
     // Still elsewhere: the earliest it could be back, unloaded and loaded again
     // Until it sets off, the timetable of the flight bringing it knows better
     const coming = s.inb && !(fast && p.at > s.inb.d - 5 * M), ready = coming ? home(w) : p.at + da / (fast ? Math.max(p.speed * 1.852, p.alt < 25000 && da > 400 ? 780 : 500) : 780) * H + (fast ? 12 : 35) * M + turnFor(w);
@@ -142,6 +145,9 @@ export function tell(w, now, next) {
     // Trouble at a US airport, told once. An ordinary hold-up isn't news when this flight is already known to be late
     const n = s.usn && now - s.usn.at < 20 * M ? s.usn.l.find(x => x.loud && !(t.us || []).includes(x.key)) : null;
     if (n && !(n.rank < 3 && v.d - w.sd >= 30 * M)) { t.us = [...(t.us || []), n.key]; o.push(n.t); }
+    // The plane you will fly on is here. Many airports have no receiver on the ground, so a low pass that then goes quiet counts
+    if (s.low && !s.in && now - s.low > 6 * M) s.in = s.low + 2 * M;
+    if (s.in && !t.i && now > w.sd - 5 * H) { t.i = 1; if (now - s.in < 50 * M) o.push(`Your plane has landed in ${w.a.city || w.from}${v.guess || v.wait || v.d - w.sd >= 5 * M ? "" : ", in time for your flight"}.`); }
     if (s.dg && s.dg !== t.g) { o.push(t.g ? `Gate changed to ${s.dg}.` : `Gate ${s.dg}.`); t.g = s.dg; }
     if (s.dt && t.t && s.dt !== t.t) o.push(`Terminal changed to ${s.dt}.`); if (s.dt) t.t = s.dt;
   }
@@ -180,7 +186,7 @@ export function plan(w, now, left, share, gs) {
   // gs is what this airport did before: flights seen, flights with a gate, and how many minutes ahead it came
   const from = gs?.[1] ? Math.min(180, Math.max(60, gs[2] + 15)) : 130, open = base - from * M, shut = base - 12 * M, seek = !v.real && !s.dg && !airD && !v.guess && !(gs?.[0] >= 3 && !gs[1]) && (w.h || 0) < 9 && left - 40 > 24 * Math.max(1, share) && now < shut;
   const due = min < 9 && now - seen >= 8 * M && (slots.some(t => t > seen && t <= now) || doubt || !seen && base - now < 24 * H), hunt = seek && now >= open && now - seen >= 12 * M - 30_000 && !(room && due), paid = room && due || hunt;
-  const every = !s.reg || s.on ? 0 : s.off ? (v.e - now < 40 * M ? 4 : 15) : now > v.d - 15 * M ? (now > base + 3 * H ? 6 : 2) : now > base - 3 * H ? 10 : now > base - 5 * H ? 15 : 0;
+  const every = !s.reg || s.on ? 0 : s.off ? (v.e - now < 40 * M ? 4 : 15) : now > v.d - 15 * M ? (now > base + 3 * H ? 6 : 2) : now > base - 3 * H ? (s.away && !s.in ? 5 : 10) : now > base - 5 * H ? 15 : 0;
   // The airports' own boards, free: now and then from half a day before, often near the time
   const gapD = cov.d && !v.real && now > base - 11.5 * H ? (now > base - 3 * H ? 5 : 20) * M : 0, gapU = cov.u && !v.real && now > base - 6 * H ? (now > base - 2 * H ? 5 : 10) * M : 0, gapA = cov.a && !(s.on && (s.belt || s.fa?.part)) && v.real && now > v.e - 2 * H ? 5 * M : 0;
   const coming = slots.filter(t => t > now), lv = leaveBy(w); if (lv && lv - 30 * M > now) coming.push(lv - 30 * M);
