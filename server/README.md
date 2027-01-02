@@ -24,6 +24,15 @@ They go to the web version by standard web push, and to the iPhone app through A
 
 **Shared flights.** `GET /s/{code}` answers anyone who has the link, with that one flight's number, places, times, gates, belt and position. It stops three hours after landing, or when sharing is turned off. Someone who follows the link in their own Airsock can get alerts about it. They hear about delays, gates, take-off, landing and bags, never connections or when the traveller leaves home, and it uses no extra units.
 
+**Airports' own times and gates.** Where airports publish them officially, they are used first, and cost no units: gates, new times, cancellations, landing and belts. Paid checks then only find out which plane it is and where it has been, and take over again by themselves if a feed stops. See `src/airports.js`.
+
+- Norway, 40 airports including Oslo and Bergen: [Avinor](https://www.avinor.no). Open to everyone, no key. Asked at most once every 3 minutes per airport. It must be credited as "Flight data from Avinor", with a link, beside the data.
+- Sweden, 10 airports including Stockholm Arlanda: Swedavia. Secret: `SWEDAVIA_KEY`, from a free FlightInfo subscription at apideveloper.swedavia.se (10,000 requests a month; it stops at 9,500). Read its terms before a public release. Not yet tried with a real key.
+- Finland, 19 airports including Helsinki: Finavia. Secret: `FINAVIA_KEY`, from a free Public Flights subscription at apiportal.finavia.fi. Read its terms before a public release. Not yet tried with a real key.
+- Left out on purpose: Amsterdam, which needs its approval for commercial use, and Hong Kong, whose open data only covers the day before.
+
+**Arrival estimate.** Once a plane is in the air, its position says when it will land. The sum (`toGo`) was fitted to half of 5,100 real flights in adsb.lol's open archive (3 November 2026, ODbL) and checked on the other half.
+
 **Backup and sync.** Keeps one copy of each person's flights, encrypted on the phone with a recovery code that the server never sees. A device that proves it has the code is connected as that person. A guest's unused backup is deleted after about six months.
 
 ## What it stores

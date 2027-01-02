@@ -8,6 +8,14 @@ const ms = t => Date.parse((t?.utc || "").replace(" ", "T")) || 0, txt = v => v 
 export const clock = (t, tz) => new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(t);
 export const dur = t => { const m = Math.max(0, Math.round(t / M)), h = Math.floor(m / 60); return h ? `${h}h${m % 60 ? ` ${m % 60}m` : ""}` : `${m}m`; };
 
+// Time left to touchdown, from how far it still has to go. Fitted to 5,100 real flights from adsb.lol's open archive: typically
+// within 2 minutes in the last 40 km, 3 up to an hour out, and 7 at 1,200 to 2,500 km
+const MORE = [[0, 0], [20, 1.5], [40, 5], [80, 8], [150, 10.5], [300, 11.5], [600, 13.5]]; // minutes beyond a straight line, for slowing down and lining up
+export function toGo(left, all, knots) {
+  const v = Math.max(knots * 1.852, left <= 150 ? 250 : all > 1200 ? 750 : 480), near = Math.min(left, 800), i = MORE.findIndex(([d]) => left <= d), [x, a] = MORE[i - 1] || MORE[0], [y, b] = MORE[i] || MORE[6];
+  return (near / v + (left - near) / (.25 * v + 615)) * H + (i < 0 ? 13.5 : a + (b - a) * (y > x ? (left - x) / (y - x) : 0)) * M; // far ahead, today's wind counts for less
+}
+
 const same = (x, w) => String(x?.number || "").replace(/\s/g, "").toUpperCase() === w.num;
 const legOf = (json, w) => { const l = (Array.isArray(json) ? json : json ? [json] : []).filter(l => l?.departure?.airport?.iata === w.from && l?.arrival?.airport?.iata === w.to); return l.find(x => same(x, w)) || l.sort((a, b) => Math.abs(ms(a.departure.scheduledTime) - w.sd) - Math.abs(ms(b.departure.scheduledTime) - w.sd))[0]; };
 export const has = (json, w) => !!legOf(json, w);
@@ -56,6 +64,24 @@ export function read(w, json, now) {
   if (reg && reg !== s.reg) { s.reg = reg; for (const k of ["ready", "readyN", "readyAt", "here", "parked", "pos", "inb"]) delete s[k]; }
 }
 
+// What the airport itself says, at either end. It beats an older answer from the data service
+export function heed(w, now) {
+  const s = w.s, d = s.fd, a = s.fa, ok = r => r && now - r.at < 30 * M;
+  if (ok(d)) {
+    if (d.gate) s.dg = d.gate; if (d.term) s.dt = d.term;
+    if (d.off) { s.cancelled = true; s.apx = 1; } else if (s.apx) { s.cancelled = false; delete s.apx; }
+    if (d.rt) { s.dep = d.rt; s.apt = 1; } else if (s.apt && !d.act) { delete s.dep; delete s.apt; }
+    if (d.act && d.act > w.sd - 45 * M && d.act <= now + 2 * M && !s.out && !s.off) s.out = d.act;
+    if (d.reg && !s.reg) s.reg = d.reg.toUpperCase();
+  }
+  if (ok(a)) {
+    if (a.gate) s.ag = a.gate; if (a.term) s.at = a.term; if (a.belt) s.belt = a.belt;
+    const left = s.out || (s.off ? s.off - TAXI : 0) || s.dep || w.sd;
+    if (a.act && !s.on && a.act <= now + 2 * M && a.act > left + (w.sa - w.sd) * .5) s.on = a.act;
+    else if (a.rt && a.rt - left > (w.sa - w.sd) * .8) s.arr = a.rt; // not one left behind by a late departure
+  }
+}
+
 // A position, turned into: parked at your gate, left it, took off, landed, or still on its way to you
 export function see(w, p, now) {
   const s = w.s, da = km(p, w.a), db = km(p, w.b), all = km(w.a, w.b), fast = !p.ground && p.speed > 80;
@@ -79,7 +105,7 @@ export function see(w, p, now) {
   if (p.ground && da < 8 && !s.out && !s.off) { if (p.speed >= 4) s.out = p.at; else if (p.speed != null) s.parked = p.at; }
   else if (fast && da + db < all * 1.25 + 60 && (da > 12 || p.alt > 1500)) {
     if (!s.off) s.off = Math.max(w.sd - 15 * M, s.out ? s.out + 6 * M : 0, Math.round(p.at - Math.min(da / (p.speed * 1.852 * .8), 16) * H));
-    s.eta = Math.round(p.at + db / Math.max(p.speed * 1.852, all > 1200 ? 780 : 480) * H + 12 * M + TAXI_IN); s.etaAt = p.at;
+    s.eta = Math.round(p.at + toGo(db, all, p.speed) + TAXI_IN); s.etaAt = p.at;
   } else if (p.ground && db < 8 && s.off) s.on = p.at;
 }
 
@@ -88,7 +114,7 @@ export function times(w, now) {
   const s = w.s, told = s.dep || w.sd, real = s.out || (s.off ? s.off - TAXI : 0), guess = !real && s.ready && s.readyN > 1 && s.ready > told + 10 * M;
   let d = real || (guess ? s.ready : told);
   const wait = !real && !s.cancelled && now > d && now < d + 6 * H; if (wait) d = now;
-  const e = s.on ? s.on + TAXI_IN : s.off && s.eta && now - (s.etaAt || 0) < 90 * M ? s.eta : real ? Math.max(s.arr || 0, d + (w.sa - w.sd) * (s.arr ? .85 : .97)) : (s.arr && !guess && !wait ? s.arr : w.sa + Math.max(0, d - w.sd));
+  const e = s.on ? s.on + TAXI_IN : s.off && s.eta && (now - (s.etaAt || 0) < 90 * M || now < s.eta + 20 * M) ? s.eta : real ? Math.max(s.arr || 0, d + (w.sa - w.sd) * (s.arr ? .85 : .97)) : (s.arr && !guess && !wait ? s.arr : w.sa + Math.max(0, d - w.sd));
   return { d, e, guess, wait, real: !!real, phase: s.cancelled ? "cancelled" : s.on ? "landed" : s.off ? "air" : s.out ? "taxi" : wait ? "waiting" : "before" };
 }
 
@@ -135,21 +161,26 @@ export function tell(w, now, next) {
 }
 
 // When to look next. Tracking is free, so it does most of the work. Paid checks happen only at moments that matter.
-const BEFORE = [[-720, 0], [-480, 0], [-400, 2], [-300, 1], [-200, 1], [-120, 1], [-60, 0], [-25, 2]], AFTER = [[3, 0], [12, 2], [25, 1]]; // minutes, importance
+const BEFORE = [[-720, 0], [-480, 0], [-400, 2], [-300, 1], [-200, 1], [-120, 1], [-60, 0], [-25, 2]], AFTER = [[8, 2], [25, 1]]; // minutes, importance
 export function plan(w, now, left, share) {
-  const s = w.s, v = times(w, now), over = s.cancelled ? !!w.told.x : s.on ? now > s.on + 45 * M || !!s.belt : now > Math.max(v.e, w.sa) + 6 * H;
+  const s = w.s, v = times(w, now), cov = w.cov || {}, airD = cov.d && s.fd && now - s.fd.at < 30 * M, airA = cov.a && s.fa && now - s.fa.at < 30 * M, seenIt = s.etaAt && now - s.etaAt < 40 * M, over = s.cancelled ? !!w.told.x : s.on ? now > s.on + 45 * M || !!s.belt : now > Math.max(v.e, w.sa) + 6 * H;
   if (over) return { over: true };
   const allow = Math.min(16, Math.max(3, Math.floor((left - 40) / 2 / Math.max(1, share)))), min = left < 20 ? 9 : left < 60 ? 2 : allow < 7 ? 1 : 0, base = s.dep || w.sd, slots = [];
-  if (!v.real) for (const [m, i] of BEFORE) if (i >= min) slots.push(base + m * M);
+  if (!v.real) for (const [m, i] of BEFORE) if (i >= min && (!airD || m === -400 || m === -200 || m === -60 && !s.reg)) slots.push(base + m * M); // where the airport tells us, pay only to learn which plane it is and where it has been
   if (!v.real && !s.reg && s.pair?.sd && min < 2) slots.push(s.pair.sd + 25 * M, s.pair.sd + 60 * M);
-  if (v.wait && min < 9) for (let k = 15; k <= 240; k += 40) slots.push(base + k * M);
-  if (!s.on) { if (v.real && min < 2) slots.push(v.e - 45 * M); if (min < 9) slots.push(v.e + 6 * M, v.e + 25 * M, v.e + 60 * M); }
-  else if (!s.belt) for (const [m, i] of AFTER) if (i >= min) slots.push(s.on + m * M);
+  if (v.wait && min < 9 && !airD) for (let k = 15; k <= 240; k += 40) slots.push(base + k * M);
+  if (!s.on && airA) { /* the airport says when it lands, and the belt */ }
+  else if (!s.on) { if (v.real && min < 2 && !seenIt) slots.push(v.e - 45 * M); if (min < 9) slots.push(v.e + 6 * M, v.e + 25 * M, v.e + 60 * M); }
+  else if (!s.belt && !airA) for (const [m, i] of AFTER) if (i >= min) slots.push(s.on + m * M);
   const seen = s.checked || 0, kept = v.real || now > w.sa + (base - w.sd) ? 0 : now < base ? 6 : 2, room = w.n < allow - Math.min(kept, allow - 2), doubt = v.guess && now - seen > (now > base - 3 * H ? 50 : 100) * M && min < 2; // some are kept back for landing and bags
   const paid = room && min < 9 && now - seen >= 8 * M && (slots.some(t => t > seen && t <= now) || doubt || !seen && base - now < 24 * H);
   const every = !s.reg || s.on ? 0 : s.off ? (v.e - now < 40 * M ? 4 : 15) : now > v.d - 15 * M ? (now > base + 3 * H ? 6 : 2) : now > base - 3 * H ? 10 : now > base - 5 * H ? 15 : 0;
+  // The airports' own boards, free: now and then from half a day before, often near the time
+  const gapD = cov.d && !v.real && now > base - 11.5 * H ? (now > base - 3 * H ? 5 : 20) * M : 0, gapA = cov.a && !(s.on && s.belt) && v.real && now > v.e - 2 * H ? 5 * M : 0;
   const coming = slots.filter(t => t > now), lv = leaveBy(w); if (lv && lv - 30 * M > now) coming.push(lv - 30 * M);
   if (every) coming.push(now + every * M); else if (s.reg && !v.real && base - 5 * H > now) coming.push(base - 5 * H);
+  for (const [g, k] of [[gapD, "askD"], [gapA, "askA"]]) if (g) coming.push(Math.max(now + M, (s[k] || 0) + g));
+  if (cov.d && !v.real && now <= base - 11.5 * H) coming.push(base - 11.5 * H + M);
   coming.push(s.on ? s.on + 46 * M : Math.max(v.e, w.sa) + 6 * H + M);
-  return { paid, track: !!every, next: Math.max(now + M, Math.min(...coming.filter(t => t > now))) };
+  return { paid, track: !!every, dep: gapD && now - (s.askD || 0) >= gapD - 30_000, arr: gapA && now - (s.askA || 0) >= gapA - 30_000, next: Math.max(now + M, Math.min(...coming.filter(t => t > now))) };
 }

@@ -1,7 +1,8 @@
 // Looks after the flight data key and its monthly allowance, the flights to watch for alerts, shared links,
 // and encrypted backups it can't read. Everyone who opens Airsock is connected as a guest, with a space of
 // their own (`who`). The owner's space is "o". Guests share a capped part of the allowance.
-import { M, H, read, has, inbound, neighbours, pairs, see, times, tell, plan, leaveBy } from "./flight.js";
+import { M, H, read, has, inbound, neighbours, pairs, see, times, tell, plan, leaveBy, heed } from "./flight.js";
+import { airport, covers, overlay } from "./airports.js";
 import { SITE, shared } from "./positions.js";
 import { encryptPush, newVapid, vapidHeader } from "./push.js";
 import { appKeys, appStatus, sendApp } from "./apns.js";
@@ -111,7 +112,14 @@ export class Desk {
     } catch { return say({ code: "input" }, 400); }
     if (!p.startsWith("/fd/") || req.method !== "GET") return say({ code: "input" }, 404);
     const way = u.searchParams.get("direction");
-    return this.ask(key, s, decodeURIComponent(p.slice(3)) + (way ? `?direction=${way}` : ""), req.headers.get("x-windsock-fresh") === "1", false, who);
+    const path = decodeURIComponent(p.slice(3)) + (way ? `?direction=${way}` : ""), fresh = req.headers.get("x-windsock-fresh") === "1", num = /^\/flights\/number\/([^/]+)\//.exec(path)?.[1];
+    if (!num) return this.ask(key, s, path, fresh, false, who);
+    // Where the airport publishes its own times and gates, they are added here. If they answer the question by themselves, no unit is spent
+    const had = await this.store.get("c:" + path), old = had && Date.now() - had.at, legs = had && JSON.parse(had.t), heard = legs && old < (fresh ? 45 * M : 3 * H) && legs.every?.(l => l.aircraft?.reg || old < 45 * M) ? await overlay(legs, num, this.env) : 0;
+    const out = (r, l, at) => { const o = new Response(JSON.stringify(l), r), a = +r.headers.get("x-windsock-age") || 0; if (at) o.headers.set("x-windsock-age", String(Math.min(a, Date.now() - at))); return o; };
+    if (heard) return out(new Response("", { headers: { "content-type": "application/json", "x-windsock-left": String(leftFor(s, who)), "x-windsock-age": String(old) } }), legs, heard);
+    const r = await this.ask(key, s, path, fresh, false, who); if (!r.ok) return r;
+    const l = await r.json(); return out(r, l, await overlay(l, num, this.env));
   }
   // Space for one more guest, letting go of the one away longest who has nothing saved here
   room(s, now) {
@@ -161,7 +169,7 @@ export class Desk {
   async learn([, num, day], text) {
     const all = await this.flights(), hit = Object.values(all).filter(w => w.num === num.toUpperCase() && w.day === day);
     if (!hit.length) return;
-    for (const w of hit) read(w, JSON.parse(text), Date.now());
+    for (const w of hit) { read(w, JSON.parse(text), Date.now()); heed(w, Date.now()); }
     await this.store.put("w", all); await this.wake(Date.now() + 1000);
   }
 
@@ -215,8 +223,10 @@ export class Desk {
     for (const w of live) {
       if (!wanted(w)) continue;
       const who = w.who || OWNER;
+      w.cov = { d: covers(w.from, this.env), a: covers(w.to, this.env) };
       let p = plan(w, now, leftFor(s, who), share(who));
       if (p.over) { if (now > times(w, now).e + 6 * H) { for (const t in shares) if (shares[t].k === id(w)) delete shares[t]; delete all[id(w)]; } else next = Math.min(next, times(w, now).e + 6 * H + M); if (all[id(w)]) await this.alert(w, all, subs, s, now, shares); continue; }
+      if (p.dep || p.arr) await this.board(w, p);
       if (p.track && w.s.reg) await this.look(w);
       if (key && (p.paid || (p = plan(w, now, leftFor(s, who), share(who))).paid)) {
         w.n++;
@@ -238,6 +248,7 @@ export class Desk {
           }
         }
       }
+      heed(w, Date.now());
       await this.alert(w, all, subs, s, Date.now(), shares);
       p = plan(w, Date.now(), leftFor(s, who), share(who)); next = Math.min(next, p.over ? now + 10 * M : p.next);
     }
@@ -246,6 +257,13 @@ export class Desk {
     await this.store.delete("due");
     if (live.some(wanted)) { await this.store.setAlarm(Math.max(Date.now() + 30_000, next)); await this.tidy(now + SWEEP); }
     else if ((await this.store.list({ prefix: "c:" })).size) await this.tidy(now + SWEEP);
+  }
+  // The airports' own information, where they publish it. It costs no units
+  async board(w, p) {
+    const s = w.s, now = Date.now(), ask = (...a) => airport(...a, this.env).catch(() => null);
+    if (p.dep) { s.askD = now; const r = await ask(w.from, "D", w.num, w.sd, w.to); if (r) s.fd = r; }
+    if (p.arr) { s.askA = now; const r = await ask(w.to, "A", w.num, w.sa, w.from); if (r) s.fa = r; }
+    heed(w, Date.now());
   }
   async look(w) {
     const r = await shared(w.s.reg, this.env).catch(() => null), a = r?.ac?.[0], now = Date.now();
@@ -330,7 +348,7 @@ export class Desk {
   about(w, now) {
     const v = times(w, now), s = w.s, p = s.pos && now - s.pos.at < 30 * M && v.phase !== "before" && v.phase !== "waiting" ? { lat: s.pos.lat, lon: s.pos.lon, track: s.pos.track, at: s.pos.at } : null;
     const place = (c, q) => ({ code: c, city: q.city, tz: q.tz, lat: q.lat, lon: q.lon });
-    return { num: w.num, air: s.air, from: place(w.from, w.a), to: place(w.to, w.b), sd: w.sd, sa: w.sa, d: v.d, e: v.e, phase: v.phase, guess: v.guess, off: s.off, on: s.on, dt: s.dt, dg: s.dg, at: s.at, belt: s.belt, pos: p, seen: Math.max(s.checked || 0, s.pos?.at || 0), now };
+    return { num: w.num, air: s.air, from: place(w.from, w.a), to: place(w.to, w.b), sd: w.sd, sa: w.sa, d: v.d, e: v.e, phase: v.phase, guess: v.guess, off: s.off, on: s.on, dt: s.dt, dg: s.dg, at: s.at, belt: s.belt, airports: [s.fd, s.fa].filter(x => x?.url).map(x => ({ n: x.by, url: x.url })).filter((x, i, l) => l.findIndex(y => y.n === x.n) === i), pos: p, seen: Math.max(s.checked || 0, s.pos?.at || 0), now };
   }
 
   // ---- backup: encrypted on the device, so this only ever holds unreadable text
