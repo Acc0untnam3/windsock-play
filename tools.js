@@ -101,5 +101,24 @@ let hill=null;for(const[n,x,y]of SIGHTS){let m=null;for(const p of pts){const k=
 return best||hill}
 // Seat letters: A to C are on the left, and window seats are the first and last of the row
 const seatSide=(s,wide)=>{const c=/^\d{1,3}([A-Z])$/.exec(String(s||'').toUpperCase())?.[1];return!c?'':c=='A'?'left':/[HJKL]/.test(c)||c=='F'&&!wide?'right':c<'D'?'left':''};
-return{sun,side,seatSide,place,on,season,wet,find,near,best,sky,board,direct,change,city,law,codeOf,flyTime:fly,dist,bear,along,route,length,at,below,ahead,region,pass,owed,stays,abroad,schengen,EEA,SCH,the}})();
+// A date typed any way, as the days it most likely means, best first. Without a year it is the next time that day comes round,
+// then the one just gone, for flights added later. q: what was typed, t: today as 2027-01-02, us: month before day
+const dates=(q,t,us=/^en-(US|PH)$/.test(globalThis.navigator?.language||''))=>{
+const DAY=864e5,T=Date.parse(t),out=[],iso=x=>new Date(x).toISOString().slice(0,10),push=x=>{if(x&&!out.includes(x))out.push(x)},Y=+t.slice(0,4),
+at=(y,m,d)=>{if(!(m>=1&&m<=12&&d>=1&&d<=31))return'';const x=new Date(Date.UTC(y,m-1,d));return x.getUTCMonth()==m-1?iso(x):''},
+loose=(m,d)=>{let next='';for(let y=Y;y<Y+9&&!next;y++){const x=at(y,m,d);if(x>=t)next=x}let last='';for(let y=Y;y>Y-9&&!last;y--){const x=at(y,m,d);if(x&&x<t)last=x}return[next,last].filter(Boolean)};
+q=String(q||'').toLowerCase().replace(/(\d)(st|nd|rd|th)\b/g,'$1').replace(/[,.]+(?=\s|$)/g,' ').replace(/\b(of|the|on)\b/g,' ').replace(/\s+/g,' ').trim();if(!q)return[];
+const MO='january february march april may june july august september october november december'.split(' '),WD='sunday monday tuesday wednesday thursday friday saturday'.split(' ');let m;
+if(q.length>1){if('today'.startsWith(q))push(t);if('tomorrow'.startsWith(q)||q=='tmrw'||q=='tmr')push(iso(T+DAY));if('yesterday'.startsWith(q))push(iso(T-DAY))}
+if(m=/^(?:in )?(\d{1,3}) ?(d|days?|w|weeks?)$/.exec(q)){if(m[2][0]=='w'||!/^\d+ ?d$/.test(q)||q.startsWith('in'))push(iso(T+m[1]*(m[2][0]=='w'?7:1)*DAY))}
+if(m=/^(next |this )?([a-z]{2,9})$/.exec(q)){const w=WD.findIndex(x=>x.startsWith(m[2]));if(w>=0){const n=(w-new Date(T).getUTCDay()+7)%7||7;push(iso(T+n*DAY));push(iso(T+(n+7)*DAY));push(iso(T+(n-7)*DAY))}}
+// The year counts only once it is whole, so half a year doesn't throw the answer about
+const year=s=>!s?0:s.length==4?+s:s.length==2&&+s!=20?2000+ +s:0,add=(d,mo,y)=>{const full=year(y);if(full)push(at(full,mo,d));else loose(mo,d).forEach(push)};
+if(m=/^(\d{4})[-\/. ](\d{1,2})[-\/. ](\d{1,2})$/.exec(q))push(at(+m[1],+m[2],+m[3]));
+else if(m=/^(\d{1,2})(?: ?[-\/. ] ?)(\d{1,2})(?:(?: ?[-\/. ] ?)(\d{0,4}))?$/.exec(q)){const a=+m[1],b=+m[2],both=a!=b&&a<=12&&b<=12,[p,o]=us?[[b,a],[a,b]]:[[a,b],[b,a]];add(...p,m[3]);if(!out.length)add(...o,m[3]);else if(both){out.splice(1);add(...o,m[3]);out.splice(2)}}
+else if(m=/^(\d{2})(\d{2})(\d{2}|\d{4})?$/.exec(q)){const y=m[3];us?add(+m[2],+m[1],y):add(+m[1],+m[2],y);if(!out.length)us?add(+m[1],+m[2],y):add(+m[2],+m[1],y)}
+else if(m=/^(\d{1,2})$/.exec(q)){for(let i=0,n=Y*12+ +t.slice(5,7)-1;i<14&&out.length<3;i++){const x=at(Math.floor((n+i)/12),(n+i)%12+1,+m[1]);if(x>=t)push(x)}}
+else{const w=WD.map(x=>x.slice(0,3)).join('|'),s=q.replace(new RegExp(`^(${w})[a-z]* (?=.*\\d)`),''),d=/^(\d{1,2}) ?[-\/. ]? ?([a-z]{1,9})\.?(?: ?[-\/. ]? ?'?(\d{0,4}))?$/.exec(s),e=d?null:/^([a-z]{3,9})\.? ?[-\/. ]? ?(\d{1,2})(?:[ \/-]+'?(\d{0,4}))?$/.exec(s),[dd,mm,y]=d?[+d[1],d[2],d[3]]:e?[+e[2],e[1],e[3]]:[];if(mm){const l=MO.map((x,i)=>x.startsWith(mm)||mm=='sept'&&i==8?i+1:0).filter(Boolean);if(l.length==1)add(dd,l[0],y);else if(l.length)l.map(x=>year(y)?at(year(y),x,dd):loose(x,dd)[0]).filter(Boolean).sort().forEach(push)}}
+return out.slice(0,3)};
+return{dates,sun,side,seatSide,place,on,season,wet,find,near,best,sky,board,direct,change,city,law,codeOf,flyTime:fly,dist,bear,along,route,length,at,below,ahead,region,pass,owed,stays,abroad,schengen,EEA,SCH,the}})();
 if(typeof module!='undefined')module.exports=Tools;

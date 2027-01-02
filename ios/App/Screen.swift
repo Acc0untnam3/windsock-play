@@ -9,6 +9,12 @@ final class Screen: UIViewController, WKScriptMessageHandler, WKUIDelegate, WKNa
     private var web: WKWebView { page.web }
     private var waiting: String?, ready = false
     private let born = Date.now
+    /// Hides the map and page until the first flight is drawn, so opening is one calm step
+    private let cover = UIView(), sock = UIImageView(image: UIImage(named: "Sock"))
+    private func uncover() {
+        guard cover.superview != nil, cover.alpha == 1 else { return }
+        UIView.animate(withDuration: 0.28, delay: 0.05, options: [.curveEaseOut, .allowUserInteraction]) { self.cover.alpha = 0 } completion: { _ in self.cover.removeFromSuperview() }
+    }
 
     override var preferredStatusBarStyle: UIStatusBarStyle { .lightContent }
 
@@ -22,6 +28,9 @@ final class Screen: UIViewController, WKScriptMessageHandler, WKUIDelegate, WKNa
         page.make(c)
         web.uiDelegate = self; web.navigationDelegate = self
         for v in [map, page] { v.frame = view.bounds; v.autoresizingMask = [.flexibleWidth, .flexibleHeight]; view.addSubview(v) }
+        cover.frame = view.bounds; cover.autoresizingMask = [.flexibleWidth, .flexibleHeight]; cover.backgroundColor = view.backgroundColor; cover.isUserInteractionEnabled = false; view.addSubview(cover)
+        sock.sizeToFit(); sock.center = CGPoint(x: cover.bounds.midX, y: cover.bounds.midY); sock.autoresizingMask = [.flexibleTopMargin, .flexibleBottomMargin, .flexibleLeftMargin, .flexibleRightMargin]; cover.addSubview(sock)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in self?.uncover() } // whatever happens
         map.host = self
         map.picked = { [weak self] n in self?.call("spot", n) }
         #if DEBUG
@@ -69,7 +78,7 @@ final class Screen: UIViewController, WKScriptMessageHandler, WKUIDelegate, WKNa
     func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) {
         guard m.frameInfo.isMainFrame, m.frameInfo.securityOrigin.protocol == "windsock", let b = m.body as? [String: String], let k = b["k"], let d = b["t"]?.data(using: .utf8) else { return }
         #if DEBUG
-        print("page:", Int(Date.now.timeIntervalSince(born)), k, k == "map" ? String(b["t"]!.prefix(300)) : "", "front:", UIApplication.shared.applicationState == .active)
+        print("page:", Int(Date.now.timeIntervalSince(born)), k, k == "map" ? String(b["t"]!.prefix(300)) : k == "solid" ? b["t"]! : "", "front:", UIApplication.shared.applicationState == .active)
         #endif
         switch k {
         case "ready": ready = true; back()
@@ -89,6 +98,8 @@ final class Screen: UIViewController, WKScriptMessageHandler, WKUIDelegate, WKNa
         case "solid": if let s = try? JSONDecoder().decode(Glass.Solid.self, from: d) { page.solid = s }
         case "map": if let s = try? JSONDecoder().decode(FlightMap.Scene.self, from: d) { map.show(s) }
         case "flights": if let s = try? JSONDecoder().decode(Book.self, from: d) { s.save(); WidgetCenter.shared.reloadAllTimelines(); Live.sync(s) }
+        case "shown": uncover()
+        case "me": map.findMe()
         case "read":
             guard let o = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any], let im = (o["im"] as? String).flatMap({ Data(base64Encoded: $0) }) else { return shared(.init()) }
             Task { let f = await Task.detached { Reader.picture(im) }.value; self.shared(f) }

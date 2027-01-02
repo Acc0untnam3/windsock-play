@@ -197,7 +197,7 @@ import UIKit
             var l: [(Int, Spot)] = []
             for i in -1...1 { for j in -1...1 { for s in spots[(a + i) * 4000 + o + j] ?? [] where r.contains(MKMapPoint(s.at)) {
                 let hot = !s.stand && mine.contains { $0.fits(s.name, s.at) }
-                guard hot || km < (s.stand ? 1.3 : 2.6) else { continue }
+                guard hot || km < (s.stand ? 0.35 : 1.8) else { continue } // parking stands only when looking closely
                 let n = Spot(s.at, s.name, hot, s.stand)
                 l.append((hot ? 0 : (s.stand ? 3 : 1) + (had[n.key] == nil ? 1 : 0), n))
             } } }
@@ -339,14 +339,20 @@ final class JetView: MKAnnotationView {
     private static var kept: [String: UIImage] = [:]
     private static func picture(_ z: CGFloat, _ down: Bool, _ sure: Bool) -> UIImage? {
         let k = "\(z) \(down) \(sure)"; if let i = kept[k] { return i }
-        let i = UIImage(systemName: sure ? "airplane" : "airplane.circle.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: z, weight: .bold))?.withTintColor(down ? .white : UIColor(red: 1, green: 225 / 255, blue: 130 / 255, alpha: 1), renderingMode: .alwaysOriginal)
+        // With a dark edge, so it can't be taken for a plane in the satellite picture
+        guard let s = UIImage(systemName: sure ? "airplane" : "airplane.circle.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: z, weight: .bold)) else { return nil }
+        let e = z < 12 ? 1.5 : 2.0, box = CGSize(width: s.size.width + e * 2 + 2, height: s.size.height + e * 2 + 2), at = CGPoint(x: e + 1, y: e + 1)
+        let dark = s.withTintColor(.black, renderingMode: .alwaysOriginal), light = s.withTintColor(down ? .white : UIColor(red: 1, green: 225 / 255, blue: 130 / 255, alpha: 1), renderingMode: .alwaysOriginal)
+        let i = UIGraphicsImageRenderer(size: box).image { _ in
+            for n in 0..<16 { let a = Double(n) * .pi / 8; dark.draw(at: CGPoint(x: at.x + e * cos(a), y: at.y + e * sin(a))) }
+            light.draw(at: at)
+        }
         kept[k] = i; return i
     }
     private let icon = UIImageView(), note = UILabel()
     override init(annotation: MKAnnotation?, reuseIdentifier: String?) {
         super.init(annotation: annotation, reuseIdentifier: reuseIdentifier)
         frame.size = CGSize(width: 36, height: 36); icon.frame = bounds; icon.contentMode = .center; addSubview(icon)
-        icon.layer.shadowColor = UIColor.black.cgColor; icon.layer.shadowOpacity = 0.8; icon.layer.shadowRadius = 2; icon.layer.shadowOffset = .zero
         note.numberOfLines = 4; note.font = .preferredFont(forTextStyle: .footnote); note.textColor = .secondaryLabel; note.adjustsFontSizeToFitWidth = true; note.minimumScaleFactor = 0.7
         note.translatesAutoresizingMaskIntoConstraints = false; note.widthAnchor.constraint(equalToConstant: 215).isActive = true
         canShowCallout = true; detailCalloutAccessoryView = note; displayPriority = .required; collisionMode = .none

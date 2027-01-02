@@ -2,7 +2,7 @@ import MapKit
 import UIKit
 
 /// Apple's satellite map with Windsock's routes, airports, weather and rain on it
-final class FlightMap: UIView, MKMapViewDelegate {
+final class FlightMap: UIView, MKMapViewDelegate, CLLocationManagerDelegate {
     struct Scene: Decodable {
         struct Line: Decodable, Hashable { var a: [Double], b: [Double], kind: String }
         struct Pin: Decodable, Hashable { var at: [Double], t: String, n: String?, kind: String? }
@@ -16,7 +16,7 @@ final class FlightMap: UIView, MKMapViewDelegate {
                 let a = plain(g); return !a.isEmpty && a == plain(n) && abs(c.latitude - at[1]) < 0.06 && abs(c.longitude - at[0]) < 0.1
             }
         }
-        var lines: [Line], pins: [Pin], wx: [Sky], plane: Plane?, rain: String?, pad: [CGFloat], fit: [[Double]], key: String, follow: Double?, planes: Bool?, night: Bool?, gates: [Gate]?, reg: String?
+        var lines: [Line], pins: [Pin], wx: [Sky], plane: Plane?, rain: String?, pad: [CGFloat], fit: [[Double]], key: String, follow: Double?, planes: Bool?, night: Bool?, places: Bool?, me: Bool?, gates: [Gate]?, reg: String?
     }
     private let map = MKMapView()
     private var now: Scene?, rain: MKTileOverlay?, night: Night?, placed = ""
@@ -29,12 +29,14 @@ final class FlightMap: UIView, MKMapViewDelegate {
     override init(frame: CGRect) {
         super.init(frame: frame)
         map.frame = bounds; map.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        map.preferredConfiguration = MKHybridMapConfiguration(elevationStyle: .realistic)
+        map.preferredConfiguration = look(false)
         map.delegate = self; map.isPitchEnabled = false; map.isRotateEnabled = false; map.showsCompass = false
         map.register(Dot.self, forAnnotationViewWithReuseIdentifier: "dot")
         map.register(JetView.self, forAnnotationViewWithReuseIdentifier: "jet"); map.register(GateView.self, forAnnotationViewWithReuseIdentifier: "gate")
         if #available(iOS 18, *) { map.selectableMapFeatures = [.pointsOfInterest] } // tap a lounge or a terminal for Apple's details
-        addSubview(map); around = Around(map)
+        // Start where it was last, rather than somewhere random
+        if let l = UserDefaults.standard.array(forKey: "camera") as? [Double], l.count == 3 { map.setCamera(MKMapCamera(lookingAtCenter: CLLocationCoordinate2D(latitude: l[0], longitude: l[1]), fromDistance: l[2], pitch: 0, heading: 0), animated: false) }
+        addSubview(map); around = Around(map); spotter.delegate = self
         note.font = .preferredFont(forTextStyle: .footnote); note.textColor = .white; note.textAlignment = .center; note.backgroundColor = UIColor(red: 6 / 255, green: 24 / 255, blue: 42 / 255, alpha: 0.8)
         note.layer.cornerRadius = 15; note.clipsToBounds = true; note.alpha = 0; note.isUserInteractionEnabled = false; addSubview(note)
         around.says = { [weak self] s in
@@ -48,9 +50,29 @@ final class FlightMap: UIView, MKMapViewDelegate {
     }
     required init?(coder: NSCoder) { fatalError() }
 
+    /// Names of shops, hotels and companies only when asked for. Airports and terminals always
+    private func look(_ places: Bool) -> MKHybridMapConfiguration {
+        let c = MKHybridMapConfiguration(elevationStyle: .realistic); c.pointOfInterestFilter = places ? .includingAll : MKPointOfInterestFilter(including: [.airport]); return c
+    }
+    // Where you are: the phone's own blue dot. It asks the first time you look closely at an airport, or when it is turned on
+    private let spotter = CLLocationManager()
+    private var seek = false
+    private func meToo(ask: Bool = false) {
+        let s = spotter.authorizationStatus, on = now?.me ?? false
+        if on, ask, s == .notDetermined { spotter.requestWhenInUseAuthorization() }
+        let ok = on && (s == .authorizedWhenInUse || s == .authorizedAlways)
+        if map.showsUserLocation != ok { map.showsUserLocation = ok }
+        if seek, ok, let l = map.userLocation.location { seek = false; map.setCamera(MKMapCamera(lookingAtCenter: l.coordinate, fromDistance: 6_000, pitch: 0, heading: 0), animated: true) }
+    }
+    func findMe() { seek = true; meToo(ask: true) }
+    func locationManagerDidChangeAuthorization(_ m: CLLocationManager) { DispatchQueue.main.async { self.meToo() } }
+    func mapView(_ m: MKMapView, didUpdate u: MKUserLocation) { if seek { meToo() } }
+
     func show(_ s: Scene) { TouchWindow.whenClear("scene") { [weak self] in self?.draw(s) } }
     private func draw(_ s: Scene) {
         let was = now; now = s
+        if (s.places ?? false) != (was?.places ?? false) { map.preferredConfiguration = look(s.places ?? false) }
+        if s.me != was?.me { meToo() }
         around.own = s.reg; around.mine = s.gates ?? []; around.on = s.planes ?? true
         if s.lines != was?.lines {
             map.removeOverlays(routes); routes = []; kinds = [:]
@@ -84,6 +106,7 @@ final class FlightMap: UIView, MKMapViewDelegate {
         let k = s.key + "\(s.pad)" + (s.follow == nil ? "" : "\(s.fit)")
         guard k != placed, bounds.height > 0, !s.fit.isEmpty else { return }
         let first = placed.isEmpty; placed = k
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in guard let c = self?.map.camera else { return }; UserDefaults.standard.set([c.centerCoordinate.latitude, c.centerCoordinate.longitude, c.centerCoordinateDistance], forKey: "camera") }
         map.layoutMargins = UIEdgeInsets(top: s.pad[0], left: 0, bottom: s.pad[1], right: 0)
         if s.follow != nil { return map.setCamera(MKMapCamera(lookingAtCenter: pt(s.fit[0]), fromDistance: 1_600_000, pitch: 0, heading: 0), animated: !first) }
         // Along the curve of the route, which bows away from a straight line
@@ -145,13 +168,17 @@ final class FlightMap: UIView, MKMapViewDelegate {
         if let j = a as? Jet { let v = m.dequeueReusableAnnotationView(withIdentifier: "jet", for: j) as? JetView; v?.draw(j); return v }
         if let g = a as? Spot { let v = m.dequeueReusableAnnotationView(withIdentifier: "gate", for: g) as? GateView; v?.draw(g); return v }
         guard let a = a as? Mark else { return nil }
-        let v = m.dequeueReusableAnnotationView(withIdentifier: "dot", for: a) as? Dot; v?.draw(a.what); return v
+        let v = m.dequeueReusableAnnotationView(withIdentifier: "dot", for: a) as? Dot; v?.draw(a.what); v?.isHidden = close && !a.mine; return v
     }
     func mapView(_ m: MKMapView, didDeselect a: MKAnnotation) { if let j = a as? Jet { around.drop(j) } }
     func mapView(_ m: MKMapView, regionDidChangeAnimated animated: Bool) { around.moved(); thin(); TouchWindow.whenClear("dusk") { [weak self] in self?.dusk() } }
     func mapViewDidChangeVisibleRegion(_ m: MKMapView) { around.moving() }
     /// Down among the gates, the routes fade so they don't cover them
+    private var close: Bool { map.visibleMapRect.width < 60_000 }
     private func thin() {
+        // The airport's own pin and the weather would only cover it from here
+        for m in marks { map.view(for: m)?.isHidden = close && !m.mine }
+        if close { meToo(ask: true) }
         let a: CGFloat = map.visibleMapRect.width < 60_000 ? 0.25 : 1
         for l in routes { if let r = map.renderer(for: l), r.alpha != a { r.alpha = a; r.setNeedsDisplay() } }
     }
@@ -195,6 +222,7 @@ final class Mark: NSObject, MKAnnotation {
     enum What { case pin(FlightMap.Scene.Pin), sky(FlightMap.Scene.Sky), plane(FlightMap.Scene.Plane) }
     let coordinate: CLLocationCoordinate2D, what: What
     init(_ c: CLLocationCoordinate2D, _ w: What) { coordinate = c; what = w }
+    var mine: Bool { if case .plane = what { return true }; return false }
     var title: String? { if case .pin(let p) = what { return p.t.isEmpty ? nil : p.t }; return nil }
 }
 

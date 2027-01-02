@@ -36,7 +36,7 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UIApplicationSceneManifest: { UIApplicationSupportsMultipleScenes: false }
-        UILaunchScreen: { UIColorName: Space }
+        UILaunchScreen: { UIColorName: Space, UIImageName: Sock }
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         UIAppFonts: [Geist.ttf, Board.ttf]
         ITSAppUsesNonExemptEncryption: false
@@ -45,7 +45,7 @@ targets:
         NSSupportsLiveActivitiesFrequentUpdates: true
         CFBundleURLTypes: [{ CFBundleURLName: app.windsock.flights, CFBundleURLSchemes: [windsock-app] }]
         NSCameraUsageDescription: To scan your boarding pass. The picture stays on your phone.
-        NSLocationWhenInUseUsageDescription: To show where you are on the in-flight map. Your location stays on your phone.
+        NSLocationWhenInUseUsageDescription: To show where you are on the map, at the airport and in the air. Your location stays on your phone.
     entitlements:
       path: App/Windsock.entitlements
       properties: { aps-environment: production, com.apple.security.application-groups: [group.app.windsock.flights] }

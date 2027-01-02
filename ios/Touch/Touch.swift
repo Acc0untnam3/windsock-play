@@ -2,6 +2,27 @@ import XCTest
 
 /// Real fingers on the map: drags, pinches, double taps and taps for three minutes, near and far
 final class Touch: XCTestCase {
+    /// The card: up with a flick, on through what is in it, and back down
+    func testCard() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-flights", ProcessInfo.processInfo.environment["FLIGHTS"] ?? "", "-open", "a1"]
+        app.launch()
+        let grab = app.buttons["Full card"].firstMatch
+        XCTAssertTrue(grab.waitForExistence(timeout: 90)); sleep(8)
+        func at(_ y: Double) -> XCUICoordinate { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: y)) }
+        func y() -> Int { sleep(2); return Int(grab.frame.midY) }
+        let low = y()
+        at(0.8).press(forDuration: 0.02, thenDragTo: at(0.62), withVelocity: 1400, thenHoldForDuration: 0); let up = y()
+        at(0.8).press(forDuration: 0.02, thenDragTo: at(0.5), withVelocity: 900, thenHoldForDuration: 0.1); let on = y()
+        for _ in 0..<2 { at(0.3).press(forDuration: 0.02, thenDragTo: at(0.85), withVelocity: 1500, thenHoldForDuration: 0) }; let down = y()
+        grab.tap(); let tap = y()
+        at(0.3).press(forDuration: 0.02, thenDragTo: at(0.5), withVelocity: 1400, thenHoldForDuration: 0); let back = y()
+        // A drag on the map must not move it
+        at(0.25).press(forDuration: 0.02, thenDragTo: at(0.4)); let still = y()
+        print("card: rests at", low, "flick up", up, "scroll on", on, "down", down, "tap", tap, "flick down", back, "map dragged", still)
+        let a = XCTAttachment(screenshot: app.screenshot()); a.lifetime = .keepAlways; add(a)
+        XCTAssertLessThan(up, low - 150); XCTAssertLessThan(tap, low - 150); XCTAssertEqual(back, low, accuracy: 6); XCTAssertEqual(still, back, accuracy: 6)
+    }
     func testMap() {
         let app = XCUIApplication()
         app.launchArguments = ["-flights", ProcessInfo.processInfo.environment["FLIGHTS"] ?? ""]
