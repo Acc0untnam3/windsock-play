@@ -7,7 +7,7 @@ import UIKit
     private var jets: [String: Jet] = [:], gates: [Spot] = [], busy = false, last = Date.distantPast, quiet = Date.distantPast, good = Date.distantPast, where_ = MKMapPoint(), timer: Timer?, soon: DispatchWorkItem?
     private struct Place { let at: CLLocationCoordinate2D; let name: String; let stand: Bool }
     private var spots: [Int: [Place]] = [:]
-    var on = true { didSet { if on != oldValue { on ? ask() : clear() } } }
+    var on = true { didSet { if on != oldValue { on ? ask() : clear(); if !on { says?(nil) } } } }
     /// Registration of the flight on show, which is already drawn larger
     var own: String?
     /// The gates of the flight on show
@@ -51,6 +51,9 @@ import UIKit
         soon?.cancel(); let w = DispatchWorkItem { [weak self] in self?.ask(moved: true) }; soon = w
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.2, execute: w)
     }
+    private var asked: [Date] = [], misses = 0
+    /// A few words for the top of the map, or nothing
+    var says: ((String?) -> Void)?
     private var drawn = Date.distantPast, low = false, latest: [Plane] = [], reach = 0.0, again = false
     /// Planes on the ground come and go with the zoom, from the answer already here
     private func ground() {
@@ -67,23 +70,30 @@ import UIKit
         map?.removeAnnotations(gone); gone.forEach { jets[$0.plane.hex] = nil }
         if jets.isEmpty { link?.invalidate(); link = nil }
     }
-    private static func get(_ path: String) async -> (Int, Data) {
+    /// The answer's code, how long it asks us to wait, and what it said
+    private static func get(_ path: String) async -> (Int, Double?, Data) {
         var q = URLRequest(url: URL(string: "https://api.adsb.lol" + path)!, timeoutInterval: 9)
         q.setValue("Airsock iPhone app (+https://github.com/Acc0untnam3/windsock-play)", forHTTPHeaderField: "User-Agent")
         let a = try? await URLSession.shared.data(for: q)
-        return ((a?.1 as? HTTPURLResponse)?.statusCode ?? 0, a?.0 ?? Data())
+        let h = a?.1 as? HTTPURLResponse
+        return (h?.statusCode ?? 0, h?.value(forHTTPHeaderField: "Retry-After").flatMap(Double.init), a?.0 ?? Data())
     }
     private func ask(moved: Bool = false) {
         guard on, awake, map != nil else { return }
         let now = Date.now, v = view().flatMap { $0.1 < 130 ? $0 : nil }
-        if v == nil || now.timeIntervalSince(good) > 60 { clear() }
+        if v == nil || now.timeIntervalSince(good) > 90 { clear() }
+        if v == nil { says?(nil) }
         guard v != nil || picked != nil else { return }
         // Little moves wait for the next turn
         let km = v?.1 ?? 999, gap = now.timeIntervalSince(last)
         if busy { if moved { again = true }; return }
-        if now < quiet || gap < (moved ? 1.4 : km < 20 ? 6.5 : 9.5) { return }
         // The last answer reached past the edges, so most moves need no new one
-        if moved, let v, MKMapPoint(v.0).distance(to: where_) / 1000 + km < reach, gap < 9.5 { return }
+        let new = v.map { MKMapPoint($0.0).distance(to: where_) / 1000 + $0.1 >= reach } ?? false
+        if now < quiet || gap < (new ? 1.4 : km < 20 ? 6.5 : 9.5) { return }
+        // The feed is free and shared: never more than six questions in half a minute
+        asked.removeAll { now.timeIntervalSince($0) > 30 }
+        if asked.count >= 6 { return }
+        asked.append(now)
         busy = true; last = now
         // Zoomed right out with a plane chosen, only that one is followed
         let path: String
@@ -93,14 +103,19 @@ import UIKit
             path = String(format: "/v2/lat/%.3f/lon/%.3f/dist/%d", locale: Locale(identifier: "en_US_POSIX"), c.latitude, c.longitude, nm)
         } else { reach = 0; path = "/v2/hex/" + (picked!.plane.hex.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "") }
         Task { [weak self] in
-            let (code, data) = await Self.get(path), a = code == 200 ? try? JSONDecoder().decode(Answer.self, from: data) : nil
+            let (code, wait, data) = await Self.get(path), a = code == 200 ? try? JSONDecoder().decode(Answer.self, from: data) : nil
             guard let self else { return }
             self.busy = false
             #if DEBUG
             print("planes: answer", code, "planes", a?.ac?.count ?? -1, path)
             #endif
-            guard let a else { self.quiet = .now + (code == 429 ? 45 : 8); return }
-            self.good = .now
+            guard let a else {
+                // Ask less often each time it says no, and say so rather than show an empty sky
+                self.misses += 1; self.quiet = .now + (code == 429 ? min(60, max(wait ?? 0, 8 * Double(min(self.misses, 4)))) : 6)
+                if self.jets.isEmpty || self.misses > 2 { self.says?("Waiting for plane positions") }
+                return
+            }
+            self.misses = 0; self.says?(nil); self.good = .now
             let l = a.ac ?? []; l.forEach { $0.heard = .now - min(60, $0.seen_pos ?? 0) }
             self.latest = v == nil ? [] : l
             TouchWindow.whenClear("planes") { [weak self] in if let self, self.on { self.low = (self.view()?.1 ?? 999) < 12; self.draw(l, near: v?.0, ground: self.low) } }

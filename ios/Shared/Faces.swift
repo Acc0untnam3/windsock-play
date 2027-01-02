@@ -72,7 +72,7 @@ private struct Count: View {
 private struct Small: View {
     var f: Flight, now: Date
     var body: some View {
-        let p = f.phase(now), k = f.keys(now).first { $0.value != "Not yet" }, out = p == .before || p == .waiting || p == .cancelled
+        let p = f.phase(now), k = f.keys(now).first { $0.value != "Not shown yet" }, out = p == .before || p == .waiting || p == .cancelled
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 0) {
                 let s = f.state(now)
@@ -217,7 +217,7 @@ private struct Strip: View {
     let now: Date
     var body: some View {
         if let f {
-            let h = f.headline(now), s = f.state(now), k = f.keys(now).first { $0.value != "Not yet" && !$0.hide }
+            let h = f.headline(now), s = f.state(now), k = f.keys(now).first { $0.value != "Not shown yet" && !$0.hide }
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 4) { Image(systemName: "airplane").font(.system(size: 11)); Text(f.num).font(.geist(14, .semibold)); Text(s.0).font(.geist(13)).opacity(0.8) }.widgetAccentable()
                 Text(h.0.isEmpty ? h.1.capitalized : "\(h.0) \(h.1)").font(.board(17)).lineLimit(1).minimumScaleFactor(0.7)

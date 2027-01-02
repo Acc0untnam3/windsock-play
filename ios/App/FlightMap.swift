@@ -20,6 +20,7 @@ final class FlightMap: UIView, MKMapViewDelegate {
     }
     private let map = MKMapView()
     private var now: Scene?, rain: MKTileOverlay?, placed = ""
+    private let note = UILabel()
     private var around: Around!, marks: [Mark] = [], routes: [MKPolyline] = []
     weak var host: UIViewController?
     private var kinds: [ObjectIdentifier: String] = [:] // what each route line stands for
@@ -34,6 +35,13 @@ final class FlightMap: UIView, MKMapViewDelegate {
         map.register(JetView.self, forAnnotationViewWithReuseIdentifier: "jet"); map.register(GateView.self, forAnnotationViewWithReuseIdentifier: "gate")
         if #available(iOS 18, *) { map.selectableMapFeatures = [.pointsOfInterest] } // tap a lounge or a terminal for Apple's details
         addSubview(map); around = Around(map)
+        note.font = .preferredFont(forTextStyle: .footnote); note.textColor = .white; note.textAlignment = .center; note.backgroundColor = UIColor(red: 6 / 255, green: 24 / 255, blue: 42 / 255, alpha: 0.8)
+        note.layer.cornerRadius = 15; note.clipsToBounds = true; note.alpha = 0; note.isUserInteractionEnabled = false; addSubview(note)
+        around.says = { [weak self] s in
+            guard let self else { return }
+            if let s { self.note.text = s; self.setNeedsLayout() }
+            UIView.animate(withDuration: 0.25) { self.note.alpha = s == nil ? 0 : 1 }
+        }
         let n = NotificationCenter.default
         n.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.around.awake = true } }
         n.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.around.awake = false } }
@@ -105,13 +113,16 @@ final class FlightMap: UIView, MKMapViewDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) { self.roam(n + 1) }
     }
     #endif
-    override func layoutSubviews() { super.layoutSubviews(); if let now { place(now) } }
+    override func layoutSubviews() { super.layoutSubviews();
+        let w = note.intrinsicContentSize.width + 28; note.frame = CGRect(x: (bounds.width - w) / 2, y: safeAreaInsets.top + 62, width: w, height: 30)
+        if let now { place(now) } }
 
     func mapView(_ m: MKMapView, rendererFor o: MKOverlay) -> MKOverlayRenderer {
         if let t = o as? MKTileOverlay { let r = MKTileOverlayRenderer(tileOverlay: t); r.alpha = 0.7; return r }
         guard let l = o as? MKPolyline else { return MKOverlayRenderer(overlay: o) }
         let r = MKPolylineRenderer(polyline: l), hot = UIColor(red: 1, green: 92 / 255, blue: 38 / 255, alpha: 1)
         r.lineCap = .round
+        if routes.contains(l), map.visibleMapRect.width < 60_000 { r.alpha = 0.25 }
         switch kinds[ObjectIdentifier(l)] ?? l.title ?? "" {
         case "came": r.strokeColor = UIColor(red: 1, green: 225 / 255, blue: 130 / 255, alpha: 0.95); r.lineWidth = 3
         case "goes": r.strokeColor = UIColor(red: 1, green: 225 / 255, blue: 130 / 255, alpha: 0.75); r.lineWidth = 2.5; r.lineDashPattern = [2, 7]

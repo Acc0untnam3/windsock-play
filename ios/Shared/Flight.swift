@@ -72,10 +72,10 @@ extension Flight {
         case .cancelled: break
         case .before, .waiting, .taxi:
             let soon = leaves.timeIntervalSince(now) < 30 * 3600
-            if soon { if let leave, leave.date > now { add("Leave by", clock(leave.date, zoneA)) }; add("Gate", dg ?? "Not yet", sign: dg != nil) }
+            if soon { if let leave, leave.date > now { add("Leave by", clock(leave.date, zoneA)) }; add("Gate", dg ?? "Not shown yet", sign: dg != nil) }
             add("Seat", seat); add("Booking", ref, hide: true)
         case .air: add("Time there", clock(now, zoneB)); add("Arrival gate", ag, sign: true); add("Belt", belt, sign: true); add("Seat", seat)
-        case .landed: add("Belt", belt ?? "Not yet", sign: belt != nil); add("Gate", ag, sign: true); add("Time there", clock(now, zoneB))
+        case .landed: add("Belt", belt ?? "Not shown yet", sign: belt != nil); add("Gate", ag, sign: true); add("Time there", clock(now, zoneB))
         }
         if all { add("Seat", seat); add("Booking", ref, hide: true); add("Class", cabin); add("Aircraft", aircraft) }
         return l
