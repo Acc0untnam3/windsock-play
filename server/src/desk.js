@@ -1,7 +1,7 @@
 // Looks after the flight data key and its monthly allowance, the flights to watch for alerts, shared links,
 // and encrypted backups it can't read. Everyone who opens Airsock is connected as a guest, with a space of
 // their own (`who`). The owner's space is "o". Guests share a capped part of the allowance.
-import { M, H, read, see, times, tell, plan, leaveBy } from "./flight.js";
+import { M, H, read, has, inbound, see, times, tell, plan, leaveBy } from "./flight.js";
 import { SITE, shared } from "./positions.js";
 import { encryptPush, newVapid, vapidHeader } from "./push.js";
 import { appKeys, appStatus, sendApp } from "./apns.js";
@@ -220,8 +220,15 @@ export class Desk {
       if (p.track && w.s.reg) await this.look(w);
       if (key && (p.paid || (p = plan(w, now, leftFor(s, who), share(who))).paid)) {
         w.n++;
-        const r = await this.ask(key, s, `/flights/number/${w.num}/${w.day}`, true, true, who);
-        if (r.ok) { const t = await r.text(); for (const x of live) if (x.num === w.num && x.day === w.day) read(x, JSON.parse(t), Date.now()); } else w.s.checked = now; // try again at the next moment that matters
+        const both = live.filter(x => x.num === w.num && x.day === w.day), one = w.s, ask = async path => { const r = await this.ask(key, s, path, true, true, who); return r.ok ? JSON.parse(await r.text()) : undefined; };
+        // Before it leaves, ask what its plane is doing all day: the same price, and it shows the flight that brings it too
+        let j = one.reg && !one.out && !one.off && !one.on && one.not !== one.reg && /^[A-Z0-9-]{2,10}$/.test(one.reg) ? await ask(`/flights/reg/${one.reg}/${w.day}`) : null;
+        if (j && has(j, w)) for (const x of both) { read(x, j, Date.now()); inbound(x, j, Date.now()); }
+        else {
+          if (j) one.not = one.reg; // another plane now, or the list leaves this flight out
+          if (j !== undefined) j = await ask(`/flights/number/${w.num}/${w.day}`);
+          if (j !== undefined) for (const x of both) read(x, j, Date.now()); else one.checked = now; // try again at the next moment that matters
+        }
       }
       await this.alert(w, all, subs, s, Date.now(), shares);
       p = plan(w, Date.now(), leftFor(s, who), share(who)); next = Math.min(next, p.over ? now + 10 * M : p.next);

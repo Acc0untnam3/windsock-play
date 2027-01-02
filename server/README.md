@@ -18,7 +18,7 @@ A small Cloudflare Worker. Cloudflare deploys it from `wrangler.jsonc` in the to
 - Answers are kept for a short while, longer when the flight is far off, so two phones or a repeat look don't use units twice.
 - To disconnect every device, add or change a variable called `DEVICES_RESET`. The next device to connect becomes the owner's, so open Airsock on it straight away.
 
-**Alerts.** Sends notifications while the app is closed. It checks positions for free, and spends units mostly in the last hours before departure and just after landing: at most 12 checks a flight, fewer when the month is running low, with some always held back for landing.
+**Alerts.** Sends notifications while the app is closed. It checks positions for free, and spends units at set moments from 12 hours before departure, and just after landing: at most 16 checks a flight, usually about 10, fewer when the month is running low, with some always held back for take-off and landing. Once the plane is known, each check lists everything it flies that day, so a late incoming flight shows up early.
 
 They go to the web version by standard web push, and to the iPhone app through Apple. The app's need a key from Apple's developer site. Secrets: `APNS_KEY` (all the text in the .p8 file), `APNS_KEY_ID` and `APNS_TEAM_ID`.
 
