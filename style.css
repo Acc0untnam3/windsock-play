@@ -114,8 +114,8 @@ dialog h2,form h2{font:700 30px/1.05 Board,Geist,sans-serif;letter-spacing:0}
 /* ---- version 24: a card you can drag over a full-screen map, and flights as boarding cards */
 .hero{margin:0 -4px 14px;border-radius:20px}#grab{display:none}
 @media(max-width:899px){html,body{height:100%;overflow:hidden;overscroll-behavior:none}#mapbox,.open #mapbox{position:fixed;inset:0;height:auto;min-height:0}
-#sheet{position:fixed;inset:60px 0 0;margin:0;padding:0;min-height:0;background:none;border-radius:22px 22px 0 0;overflow:hidden auto;overscroll-behavior:contain;scroll-snap-type:y mandatory;scrollbar-width:none;pointer-events:none;-webkit-tap-highlight-color:transparent}#sheet::-webkit-scrollbar{display:none}
-#gap{scroll-snap-align:start}#paper{scroll-snap-align:start;scroll-snap-stop:always;pointer-events:auto;position:relative;min-height:100%;background:var(--page);border-radius:22px 22px 0 0;box-shadow:0 -4px 24px #04101d59,0 60vh 0 var(--page)}
+#sheet{position:fixed;inset:60px 0 0;margin:0;padding:0;min-height:0;background:none;border-radius:22px 22px 0 0;overflow:hidden auto;overscroll-behavior:contain;scroll-snap-type:y mandatory;scrollbar-width:none;touch-action:pan-y;-webkit-tap-highlight-color:transparent}#sheet::-webkit-scrollbar{display:none}
+#gap{scroll-snap-align:start}#paper{scroll-snap-align:start;scroll-snap-stop:always;position:relative;min-height:100%;background:var(--page);border-radius:22px 22px 0 0;box-shadow:0 -4px 24px #04101d59,0 60vh 0 var(--page)}
 #grab{display:grid;place-items:center;height:22px;cursor:pointer;position:sticky;top:0;z-index:3;background:var(--page);border-radius:22px 22px 0 0}#grab::before{content:"";width:40px;height:5px;border-radius:3px;background:light-dark(#a9b9c8,#4a6681)}#grab::after{content:"";position:absolute;inset:-12px 25% -4px}
 #scroll{padding:0 14px calc(104px + env(safe-area-inset-bottom))}
 .maplibregl-ctrl-bottom-right{bottom:var(--cover,0)!important;transition:bottom .3s}}

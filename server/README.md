@@ -22,6 +22,8 @@ A small Cloudflare Worker. Cloudflare deploys it from `wrangler.jsonc` in the to
 
 They go to the web version by standard web push, and to the iPhone app through Apple. The app's need a key from Apple's developer site. Secrets: `APNS_KEY` (all the text in the .p8 file), `APNS_KEY_ID` and `APNS_TEAM_ID`.
 
+**One answer for everything.** Once a flight's plane is known, asking about that plane (2 units) returns its whole day, including your flight. The server uses that one answer for the alerts, for the app's own check and for where the plane is coming from, so none of them pays twice.
+
 **Gates.** From about two hours before departure, if there is no gate yet and the month has plenty of units left, it looks every 12 minutes until there is one: at most nine extra checks a flight. It learns from each flight how far ahead that airport names its gates, and stops looking where it never does.
 
 **Lock Screen.** `POST /live` takes the addresses Apple gives the app: one to start a Live Activity, and one for each that is showing. `src/live.js` decides when it starts (about three hours before departure), what it says and when it ends. It uses what is already known, so it costs no units. The one line that matters comes from `now.js`, which the page uses too. iOS ends a Live Activity after eight hours, so a longer flight gets a new one before landing.

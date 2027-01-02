@@ -32,6 +32,7 @@ final class Screen: UIViewController, WKScriptMessageHandler, WKUIDelegate, WKNa
         sock.sizeToFit(); sock.center = CGPoint(x: cover.bounds.midX, y: cover.bounds.midY); sock.autoresizingMask = [.flexibleTopMargin, .flexibleBottomMargin, .flexibleLeftMargin, .flexibleRightMargin]; cover.addSubview(sock)
         DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in self?.uncover() } // whatever happens
         map.host = self
+        map.moved = { [weak self] l in if self?.ready == true { self?.web.evaluateJavaScript("windsock.here({lat:\(l.coordinate.latitude),lon:\(l.coordinate.longitude),speed:\(l.speed)})") } }
         map.picked = { [weak self] n in self?.call("spot", n) }
         #if DEBUG
         if let i = CommandLine.arguments.firstIndex(of: "-flights"), CommandLine.arguments.count > i + 1 {

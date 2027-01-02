@@ -1,1 +1,1 @@
-#x{}|#sheet{pointer-events:auto!important}|#sheet{pointer-events:auto!important;scroll-snap-type:none!important}|#sheet{scroll-snap-type:none!important}|#sheet{pointer-events:auto!important;border-radius:0!important;touch-action:pan-y!important}
+#x{}|#sheet{touch-action:auto!important}|#sheet{border-radius:0!important}|#x{}

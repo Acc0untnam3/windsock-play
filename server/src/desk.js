@@ -1,7 +1,7 @@
 // Looks after the flight data key and its monthly allowance, the flights to watch for alerts, shared links,
 // and encrypted backups it can't read. Everyone who opens Airsock is connected as a guest, with a space of
 // their own (`who`). The owner's space is "o". Guests share a capped part of the allowance.
-import { M, H, read, has, inbound, neighbours, pairs, see, times, tell, plan, leaveBy, heed } from "./flight.js";
+import { M, H, read, has, inbound, legIs, neighbours, pairs, see, times, tell, plan, leaveBy, heed } from "./flight.js";
 import { airport, covers, overlay } from "./airports.js";
 import { inUS, notices, usNow } from "./us.js";
 import { SITE, shared } from "./positions.js";
@@ -17,7 +17,7 @@ const leftFor = (s, who) => who === OWNER ? total(s) : Math.max(0, Math.min(EACH
 // The data service allows its answers to be kept for 7 days at most. They are shared for up to 6 (STAY) and
 // cleared twice a day (SWEEP), so nothing reaches the limit even when no flight is being watched.
 const RULES = [
-  [/^\/flights\/number\/([A-Za-z0-9 ]{2,9})\/(\d{4}-\d\d-\d\d)$/, 2, "dateLocalRole=Departure&withLocation=true", 0, 2 * M],
+  [/^\/flights\/number\/([A-Za-z0-9 ]{2,9})\/(\d{4}-\d\d-\d\d)$/, 2, "dateLocalRole=Departure&withLocation=true", 0, 4 * M],
   [/^\/flights\/reg\/[A-Za-z0-9-]{2,10}\/\d{4}-\d\d-\d\d$/, 2, "dateLocalRole=Both", 60 * M, 12 * M],
   [/^\/aircrafts\/reg\/[A-Za-z0-9-]{2,10}$/, 1, "", STAY, STAY],
   [/^\/flights\/[A-Za-z0-9 ]{2,9}\/delays$/, 6, "", STAY, STAY],
@@ -122,6 +122,7 @@ export class Desk {
     const out = (r, l, at) => { const o = new Response(JSON.stringify(l), r), a = +r.headers.get("x-windsock-age") || 0; if (at) o.headers.set("x-windsock-age", String(Math.min(a, Date.now() - at))); return o; };
     if (heard) await this.known(legs, num);
     if (heard) return out(new Response("", { headers: { "content-type": "application/json", "x-windsock-left": String(leftFor(s, who)), "x-windsock-age": String(old) } }), legs, heard);
+    await this.byPlane(key, s, path, fresh, who);
     const r = await this.ask(key, s, path, fresh, false, who); if (!r.ok) return r;
     const l = await r.json(); await this.known(l, num); return out(r, l, await overlay(l, num, this.env));
   }
@@ -161,6 +162,7 @@ export class Desk {
     const c = { at: Date.now(), t: none ? "null" : trim ? trim(await r.text()) : await r.text() };
     if (c.t.length < BIG) { await this.store.put("c:" + path, c); await this.tidy(Date.now() + SWEEP); }
     if (!keep) await this.learn(re.exec(path), c.t);
+    const plane = /^\/flights\/reg\/[^/]+\/(\d{4}-\d\d-\d\d)$/.exec(path); if (plane) await this.cross(plane[1], c, !must || this.tell);
     return give(c);
   }
   // How old an automatic check may be: short around departure and landing, hours when nothing is due
@@ -177,6 +179,26 @@ export class Desk {
       if (d?.airport?.iata !== w.from || a?.airport?.iata !== w.to || !(Math.abs(at - w.sd) < 3 * H)) continue;
       if (w.s.dg && !d.gate) d.gate = w.s.dg; if (w.s.ag && !a.gate) a.gate = w.s.ag; if (w.s.belt && !a.baggageBelt) a.baggageBelt = w.s.belt;
     }
+  }
+  // A plane's whole day holds your flight too, so that one answer also serves everyone who asks about the flight
+  async cross(day, c, tell) {
+    let j; try { j = JSON.parse(c.t); } catch { return; } if (!Array.isArray(j)) return;
+    const all = await this.flights(); let hit = false;
+    for (const w of Object.values(all)) {
+      if (w.day !== day || !has(j, w)) continue;
+      const path = `/flights/number/${w.num}/${w.day}`, had = await this.store.get("c:" + path); let l = []; try { l = JSON.parse(had?.t || "[]") || []; } catch {}
+      const mine = j.find(x => legIs(x, w)); if (!mine) continue;
+      await this.store.put("c:" + path, { at: c.at, t: JSON.stringify([...l.filter(x => !legIs(x, w)), mine]) });
+      if (tell) { read(w, j, Date.now()); inbound(w, j, Date.now()); heed(w, Date.now()); hit = true; }
+    }
+    if (hit) { await this.store.put("w", all); await this.wake(Date.now() + 1000); }
+  }
+  // Before departure, a flight whose plane is known is asked for by its plane: the same two units also say where the plane is coming from
+  async byPlane(key, s, path, fresh, who) {
+    const m = /^\/flights\/number\/([^/]+)\/([^/]+)$/.exec(path), now = Date.now(); if (!m) return;
+    const w = Object.values(await this.flights()).find(w => w.num === m[1].toUpperCase() && w.day === m[2]), o = w?.s; if (!o?.reg || o.maybe || o.out || o.off || o.on || o.not === o.reg || w.sd - now > 14 * H || !/^[A-Z0-9-]{2,10}$/.test(o.reg)) return;
+    const had = await this.store.get("c:" + path); if (had && now - had.at < (fresh ? 4 * M : await this.keepFor([, m[1], m[2]], now))) return;
+    this.tell = true; try { await this.ask(key, s, `/flights/reg/${o.reg}/${w.day}`, fresh, true, who); } finally { this.tell = false; }
   }
   // An answer one device asked for also updates the flights being watched
   async learn([, num, day], text) {
@@ -218,6 +240,10 @@ export class Desk {
         leave: f.leave && n(f.leave.travel) >= 0 && n(f.leave.early) > 0 ? { travel: Math.min(600, f.leave.travel), early: Math.min(600, f.leave.early) } : null,
         conn: typeof f.conn?.k === "string" && n(f.conn.need) > 0 ? { k: f.conn.k.slice(0, 30), need: Math.min(400, f.conn.need) } : null });
       if (!w.s.reg && /^[A-Z0-9-]{3,10}$/.test(f.reg)) w.s.reg = f.reg;
+      // The passenger said so, or their phone noticed
+      const out = n(f.out), off = n(f.off), near = t => t > w.sd - 30 * M && t < Date.now() + M && t < w.sd + 12 * H;
+      if (near(out)) { if (!w.s.out) { w.s.out = out; w.s.outme = 1; } } else if (w.s.outme && !w.s.off) { delete w.s.out; delete w.s.outme; }
+      if (near(off) && !w.s.off) w.s.off = off;
       if (!w.by.includes(id)) w.by.push(id);
       w.wid = [...(w.wid || []).filter(x => x !== id), ...b.widget ? [id] : []]; // has a widget showing its flights
       all[k] = w; keep.add(k);

@@ -66,7 +66,13 @@ final class FlightMap: UIView, MKMapViewDelegate, CLLocationManagerDelegate {
     }
     func findMe() { seek = true; meToo(ask: true) }
     func locationManagerDidChangeAuthorization(_ m: CLLocationManager) { DispatchQueue.main.async { self.meToo() } }
-    func mapView(_ m: MKMapView, didUpdate u: MKUserLocation) { if seek { meToo() } }
+    private var told = Date.distantPast
+    var moved: ((CLLocation) -> Void)?
+    func mapView(_ m: MKMapView, didUpdate u: MKUserLocation) {
+        if seek { meToo() }
+        // Fast enough to be a plane leaving: the page may know which flight that is
+        if let l = u.location, l.speed > 4, l.horizontalAccuracy < 200, -told.timeIntervalSinceNow > 15 { told = .now; moved?(l) }
+    }
 
     func show(_ s: Scene) { TouchWindow.whenClear("scene") { [weak self] in self?.draw(s) } }
     private func draw(_ s: Scene) {

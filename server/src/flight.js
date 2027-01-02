@@ -19,6 +19,8 @@ export function toGo(left, all, knots) {
 const same = (x, w) => String(x?.number || "").replace(/\s/g, "").toUpperCase() === w.num;
 const legOf = (json, w) => { const l = (Array.isArray(json) ? json : json ? [json] : []).filter(l => l?.departure?.airport?.iata === w.from && l?.arrival?.airport?.iata === w.to); return l.find(x => same(x, w)) || l.sort((a, b) => Math.abs(ms(a.departure.scheduledTime) - w.sd) - Math.abs(ms(b.departure.scheduledTime) - w.sd))[0]; };
 export const has = (json, w) => !!legOf(json, w);
+// Exactly this flight on this day, not just the same route
+export const legIs = (l, w) => l?.departure?.airport?.iata === w.from && l?.arrival?.airport?.iata === w.to && Math.abs(ms(l.departure.scheduledTime) - w.sd) < 3 * H;
 
 // The flight that brings your plane, from a list of everything that plane does that day
 export function inbound(w, json, now) {
@@ -170,12 +172,12 @@ export function tell(w, now, next) {
 }
 
 // When to look next. Tracking is free, so it does most of the work. Paid checks happen only at moments that matter.
-const BEFORE = [[-720, 0], [-480, 0], [-400, 2], [-300, 1], [-200, 1], [-120, 1], [-60, 0], [-25, 2]], AFTER = [[8, 2], [25, 1]]; // minutes, importance
+const BEFORE = [[-720, 0], [-400, 2], [-240, 1], [-120, 1], [-60, 0], [-25, 2]], AFTER = [[8, 2], [25, 1]]; // minutes, importance
 export function plan(w, now, left, share, gs) {
   const s = w.s, v = times(w, now), cov = w.cov || {}, airD = cov.d && s.fd && !s.fd.part && now - s.fd.at < 30 * M, airA = cov.a && s.fa && !(s.fa.part && s.on) && now - s.fa.at < 30 * M, seenIt = s.etaAt && now - s.etaAt < 40 * M, over = s.cancelled ? !!w.told.x : s.on ? now > s.on + 45 * M || !!s.belt : now > Math.max(v.e, w.sa) + 6 * H;
   if (over) return { over: true };
   const allow = Math.min(16, Math.max(3, Math.floor((left - 40) / 2 / Math.max(1, share)))), min = left < 20 ? 9 : left < 60 ? 2 : allow < 7 ? 1 : 0, base = s.dep || w.sd, slots = [];
-  if (!v.real) for (const [m, i] of BEFORE) if (i >= min && (!airD || m === -400 || m === -200 || m === -60 && !s.reg)) slots.push(base + m * M); // where the airport tells us, pay only to learn which plane it is and where it has been
+  if (!v.real) for (const [m, i] of BEFORE) if (i >= min && (!airD || m === -400 || m === -240 || m === -60 && !s.reg)) slots.push(base + m * M); // where the airport tells us, pay only to learn which plane it is and where it has been
   if (!v.real && !s.reg && s.pair?.sd && min < 2) slots.push(s.pair.sd + 25 * M, s.pair.sd + 60 * M);
   if (v.wait && min < 9 && !airD) for (let k = 15; k <= 240; k += 40) slots.push(base + k * M);
   if (!s.on && airA) { /* the airport says when it lands, and the belt */ }
