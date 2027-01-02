@@ -29,6 +29,7 @@ final class Touch: XCTestCase {
         XCTAssertTrue(grab.waitForExistence(timeout: 90)); sleep(8)
         func at(_ y: Double) -> XCUICoordinate { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: y)) }
         func y() -> Int { sleep(2); return Int(grab.frame.midY) }
+        at(0.3).press(forDuration: 0.02, thenDragTo: at(0.36)); sleep(3) // the first touch after a cold start can be slow
         let low = y()
         at(0.8).press(forDuration: 0.02, thenDragTo: at(0.62), withVelocity: 1400, thenHoldForDuration: 0); let up = y()
         at(0.8).press(forDuration: 0.02, thenDragTo: at(0.5), withVelocity: 900, thenHoldForDuration: 0.1); let on = y()
