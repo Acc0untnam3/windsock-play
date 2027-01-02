@@ -1,7 +1,7 @@
 // Looks after the flight data key and its monthly allowance, the flights to watch for alerts, shared links,
 // and encrypted backups it can't read. Everyone who opens Airsock is connected as a guest, with a space of
 // their own (`who`). The owner's space is "o". Guests share a capped part of the allowance.
-import { M, H, read, has, inbound, see, times, tell, plan, leaveBy } from "./flight.js";
+import { M, H, read, has, inbound, neighbours, pairs, see, times, tell, plan, leaveBy } from "./flight.js";
 import { SITE, shared } from "./positions.js";
 import { encryptPush, newVapid, vapidHeader } from "./push.js";
 import { appKeys, appStatus, sendApp } from "./apns.js";
@@ -222,12 +222,20 @@ export class Desk {
         w.n++;
         const both = live.filter(x => x.num === w.num && x.day === w.day), one = w.s, ask = async path => { const r = await this.ask(key, s, path, true, true, who); return r.ok ? JSON.parse(await r.text()) : undefined; };
         // Before it leaves, ask what its plane is doing all day: the same price, and it shows the flight that brings it too
-        let j = one.reg && !one.out && !one.off && !one.on && one.not !== one.reg && /^[A-Z0-9-]{2,10}$/.test(one.reg) ? await ask(`/flights/reg/${one.reg}/${w.day}`) : null;
+        let j = one.reg && !one.maybe && !one.out && !one.off && !one.on && one.not !== one.reg && /^[A-Z0-9-]{2,10}$/.test(one.reg) ? await ask(`/flights/reg/${one.reg}/${w.day}`) : null;
         if (j && has(j, w)) for (const x of both) { read(x, j, Date.now()); inbound(x, j, Date.now()); }
         else {
           if (j) one.not = one.reg; // another plane now, or the list leaves this flight out
           if (j !== undefined) j = await ask(`/flights/number/${w.num}/${w.day}`);
           if (j !== undefined) for (const x of both) read(x, j, Date.now()); else one.checked = now; // try again at the next moment that matters
+          // No plane named yet: find the flight that should bring it, then look again once that should have left
+          const base = one.dep || w.sd, p = one.pair, find = !p && now > base - 8.5 * H, again = p?.sd && now > p.sd + 20 * M;
+          if (!one.reg && !one.out && !one.off && now < base && (find || again)) for (const num of again ? [p.num] : neighbours(w.num)) {
+            const day = new Intl.DateTimeFormat("en-CA", { timeZone: w.b.tz }).format((p?.sd) || w.sd - 45 * M - (w.sa - w.sd)), q = await ask(`/flights/number/${num}/${day}`), got = q && pairs(w, num, q);
+            if (q === undefined) break;
+            if (got) { for (const x of both) { x.s.pair = { num, sd: got.sd }; inbound(x, q, Date.now()); if (got.reg && !x.s.reg) { x.s.reg = got.reg; x.s.maybe = 1; } } break; }
+            one.pair = {};
+          }
         }
       }
       await this.alert(w, all, subs, s, Date.now(), shares);

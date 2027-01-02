@@ -26,6 +26,13 @@ export function inbound(w, json, now) {
   const r = home(w);
   if (r && r > (s.dep || w.sd) + 10 * M) { s.ready = r; s.readyN = 2; s.readyAt = now; } else if (r) { delete s.ready; delete s.readyN; }
 }
+// When nobody says which plane it is: flights out and back usually have neighbouring numbers. The neighbour counts only if it
+// flies the same route the other way and lands in time to turn round
+export const neighbours = num => { const m = /^([A-Z][A-Z0-9]|[0-9][A-Z]|[A-Z]{3})(\d{1,4})$/.exec(num); return m ? [-1, 1].map(d => +m[2] + d).filter(n => n > 0).map(n => m[1] + n) : []; };
+export function pairs(w, num, json) {
+  const l = (Array.isArray(json) ? json : []).find(l => String(l?.number || "").replace(/\s/g, "").toUpperCase() === num && l.departure?.airport?.iata === w.to && l.arrival?.airport?.iata === w.from && !/^cancel+ed$/i.test(l.status || "")), gap = l ? w.sd - ms(l.arrival.scheduledTime) : 0;
+  return gap >= 25 * M && gap <= 3 * H ? { num, sd: ms(l.departure.scheduledTime), reg: txt(l.aircraft?.reg)?.toUpperCase() } : null;
+}
 // How long it needs on the ground: no longer than the airline itself allowed for
 const turnFor = w => { const full = (w.big ? 75 : 40) * M; return w.s.inb ? Math.min(full, Math.max((w.big ? 50 : 25) * M, w.sd - w.s.inb.sa)) : full; };
 const home = w => w.s.inb ? w.s.inb.a + turnFor(w) : 0;
@@ -45,6 +52,7 @@ export function read(w, json, now) {
   const pa = ms(a.predictedTime); if (!frozen && (ra || pa)) s.arr = ra || pa + TAXI_IN; else delete s.arr;
   for (const [k, v] of [["dt", d.terminal], ["dg", d.gate], ["at", a.terminal], ["ag", a.gate], ["belt", a.baggageBelt], ["air", x.airline?.name]]) if (txt(v)) s[k] = txt(v);
   const reg = txt(x.aircraft?.reg)?.toUpperCase();
+  if (reg) delete s.maybe;
   if (reg && reg !== s.reg) { s.reg = reg; for (const k of ["ready", "readyN", "readyAt", "here", "parked", "pos", "inb"]) delete s[k]; }
 }
 
@@ -133,6 +141,7 @@ export function plan(w, now, left, share) {
   if (over) return { over: true };
   const allow = Math.min(16, Math.max(3, Math.floor((left - 40) / 2 / Math.max(1, share)))), min = left < 20 ? 9 : left < 60 ? 2 : allow < 7 ? 1 : 0, base = s.dep || w.sd, slots = [];
   if (!v.real) for (const [m, i] of BEFORE) if (i >= min) slots.push(base + m * M);
+  if (!v.real && !s.reg && s.pair?.sd && min < 2) slots.push(s.pair.sd + 25 * M, s.pair.sd + 60 * M);
   if (v.wait && min < 9) for (let k = 15; k <= 240; k += 40) slots.push(base + k * M);
   if (!s.on) { if (v.real && min < 2) slots.push(v.e - 45 * M); if (min < 9) slots.push(v.e + 6 * M, v.e + 25 * M, v.e + 60 * M); }
   else if (!s.belt) for (const [m, i] of AFTER) if (i >= min) slots.push(s.on + m * M);
