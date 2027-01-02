@@ -26,7 +26,7 @@ They go to the web version by standard web push, and to the iPhone app through A
 
 **Airports' own times and gates.** Where airports publish them officially, they are used first, and cost no units: gates, new times, cancellations, landing and belts. Paid checks then only find out which plane it is and where it has been, and take over again by themselves if a feed stops. See `src/airports.js`.
 
-- Norway, 40 airports including Oslo and Bergen: [Avinor](https://www.avinor.no). Open to everyone, no key. Asked at most once every 3 minutes per airport. It must be credited as "Flight data from Avinor", with a link, beside the data.
+- Norway, 42 airports including Oslo and Bergen: [Avinor](https://www.avinor.no). Open to everyone, no key. Asked at most once every 3 minutes per airport. It must be credited as "Flight data from Avinor", with a link, beside the data.
 - Sweden, 10 airports including Stockholm Arlanda: Swedavia. Secret: `SWEDAVIA_KEY`, from a free FlightInfo subscription at apideveloper.swedavia.se (10,000 requests a month; it stops at 9,500). Read its terms before a public release. Not yet tried with a real key.
 - Finland, 19 airports including Helsinki: Finavia. Secret: `FINAVIA_KEY`, from a free Public Flights subscription at apiportal.finavia.fi. Read its terms before a public release. Not yet tried with a real key.
 - Left out on purpose: Amsterdam, which needs its approval for commercial use, and Hong Kong, whose open data only covers the day before.
