@@ -131,5 +131,10 @@ jobs:
           PLIST
           xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/W.xcarchive" -exportPath "$RUNNER_TEMP/out" -exportOptionsPlist "$RUNNER_TEMP/export.plist" \
             -allowProvisioningUpdates -authenticationKeyPath "$RUNNER_TEMP/key.p8" -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER" \
-            > "$RUNNER_TEMP/send.log" 2>&1 || { grep -aE "error:|ITMS-" "$RUNNER_TEMP/send.log" | sort -u | head -20; exit 1; }
+            > "$RUNNER_TEMP/send.log" 2>&1 || {
+              grep -aE "error:|ITMS-" "$RUNNER_TEMP/send.log" | sort -u | head -20
+              # Apple's own reason is only in the detailed log. Long codes are blanked, as this page is public
+              L=$(grep -aoE '/[^ "]+\.xcdistributionlogs' "$RUNNER_TEMP/send.log" | head -1); ls "${L:-/nowhere}" || true
+              cat "${L:-/nowhere}"/*.log 2>/dev/null | grep -aiE "authenticat|resultString|userString|httpCode|statusCode|\"detail\"|\"title\"|\"code\"|not permitted|forbidden|agreement|maximum" | sed -E 's/[A-Za-z0-9_+\/=-]{24,}/…/g; s/[^ ]+@[^ ]+/…/g' | sort | uniq -c | sort -rn | cut -c1-400 | head -30
+              exit 1; }
           echo "::notice title=Sent to TestFlight::Build $GITHUB_RUN_NUMBER"
