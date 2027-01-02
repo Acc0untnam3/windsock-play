@@ -2,6 +2,24 @@ import XCTest
 
 /// Real fingers on the map: drags, pinches, double taps and taps for three minutes, near and far
 final class Touch: XCTestCase {
+    /// The same flick with different styles, to find what a real phone needs. Only run by hand
+    func testTry() throws {
+        guard let all = ProcessInfo.processInfo.environment["TRY"] else { throw XCTSkip("only by hand") }
+        for one in all.components(separatedBy: "|") {
+            let app = XCUIApplication()
+            app.launchArguments = ["-flights", ProcessInfo.processInfo.environment["FLIGHTS"] ?? "", "-open", "a1", "-css", Data(one.utf8).base64EncodedString()]
+            app.launch()
+            let grab = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Full card'")).firstMatch
+            guard grab.waitForExistence(timeout: 90) else { print("try: no handle", one); continue }
+            sleep(6)
+            func at(_ y: Double) -> XCUICoordinate { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: y)) }
+            func say(_ s: String) { sleep(2); print("try:", s, Int(grab.frame.midY), grab.label) }
+            print("try: ----", one); say("rest")
+            at(0.8).press(forDuration: 0.02, thenDragTo: at(0.6), withVelocity: 1400, thenHoldForDuration: 0); say("fast up")
+            at(0.8).press(forDuration: 0.05, thenDragTo: at(0.5), withVelocity: 500, thenHoldForDuration: 0.1); say("slow up")
+            at(0.3).press(forDuration: 0.02, thenDragTo: at(0.75), withVelocity: 1400, thenHoldForDuration: 0); say("down")
+        }
+    }
     /// The card: up with a flick, on through what is in it, and back down
     func testCard() {
         let app = XCUIApplication()

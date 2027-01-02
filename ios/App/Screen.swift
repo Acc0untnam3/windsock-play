@@ -38,6 +38,11 @@ final class Screen: UIViewController, WKScriptMessageHandler, WKUIDelegate, WKNa
             c.userContentController.addUserScript(WKUserScript(source: "if(!localStorage['windsock.flights'])localStorage['windsock.flights']=atob('\(CommandLine.arguments[i + 1])')", injectionTime: .atDocumentStart, forMainFrameOnly: true))
         }
         #endif
+        #if DEBUG
+        if let i = CommandLine.arguments.firstIndex(of: "-css"), CommandLine.arguments.count > i + 1 {
+            c.userContentController.addUserScript(WKUserScript(source: "{const s=document.createElement('style');s.textContent=atob('\(CommandLine.arguments[i + 1])');document.head.append(s);const d=document.querySelector('#sheet');window.ev=[];for(const k of['touchstart','touchmove','touchend','touchcancel','scroll'])d.addEventListener(k,()=>{ev.push(k);document.querySelector('#grab').setAttribute('aria-label','Full card '+Object.entries(ev.reduce((a,x)=>(a[x]=(a[x]||0)+1,a),{})).join(' ')+' top '+Math.round(d.scrollTop)+' of '+d.scrollHeight+' in '+d.clientHeight)},{passive:true})}", injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+        }
+        #endif
         if let i = CommandLine.arguments.firstIndex(of: "-open"), CommandLine.arguments.count > i + 1 { waiting = CommandLine.arguments[i + 1] }
         web.load(URLRequest(url: URL(string: "windsock://app/index.html")!))
         #if DEBUG

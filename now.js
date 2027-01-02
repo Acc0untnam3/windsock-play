@@ -15,7 +15,7 @@
       // Before you set off, when to leave home comes first
       if (o.leave && phase === "before" && now < o.leave + 20 * M && o.leave - now < 4 * H) return o.leave - now > 2 * M ? say("leave", `Leave for the airport by ${A(o.leave)}`, o.leave - now < 30 * M ? "bad" : "") : say("leave", "Time to leave for the airport", "bad");
       if (o.notice) return say("notice", o.notice, "bad");
-      if (phase === "waiting") return say("wait", o.gate ? `Still at gate ${o.gate}, not reported as leaving yet` : "Not reported as leaving yet", "bad");
+      if (phase === "waiting") return say("wait", o.gate ? `Still at gate ${o.gate}` : "Still at the gate", "bad");
       if (o.guess) return say("guess", `Likely to leave about ${A(o.d)}, because your plane is running late`, "bad");
       if (left < 75 * M && left > 0 && o.gate) return say("gate", left > 32 * M ? `Be at gate ${o.gate} by ${A(o.d - 30 * M)}` : `Go to gate ${o.gate} now`, left > 32 * M ? "" : "bad");
       if (change) return change;

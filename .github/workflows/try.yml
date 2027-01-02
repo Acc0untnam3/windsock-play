@@ -1,0 +1,22 @@
+# Tries one thing on a simulated iPhone, by hand or from the `try` branch
+name: Try
+on:
+  push: { branches: [try] }
+permissions: { contents: read }
+concurrency: { group: try, cancel-in-progress: true }
+jobs:
+  try:
+    runs-on: macos-26-intel
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/cache@v4
+        with: { path: ~/gates, key: gates-3-try, restore-keys: gates-3- }
+      - uses: actions/cache@v4
+        with: { path: /usr/local/Cellar/xcodegen, key: xcodegen-1 }
+      - run: ls /usr/local/Cellar/xcodegen/*/bin/xcodegen || brew install xcodegen; echo "$(ls -d /usr/local/Cellar/xcodegen/*/bin | tail -1)" >> "$GITHUB_PATH"
+      - run: ios/web.sh && mkdir -p ~/gates && ios/gates.sh ~/gates/gates.csv && cd ios && xcodegen generate
+      - run: |
+          TEST_RUNNER_TRY="$(cat ios/Touch/try.txt)" TEST_RUNNER_FLIGHTS="$(python3 ios/sample.py)" xcodebuild test -project ios/Windsock.xcodeproj -scheme Windsock -configuration Debug -destination "platform=iOS Simulator,name=iPhone 17 Pro Max" \
+            -only-testing:WindsockTouch/Touch/testTry -derivedDataPath "$RUNNER_TEMP/dd" > "$RUNNER_TEMP/t.log" 2>&1 || true
+          grep -aE "^try:|error:" "$RUNNER_TEMP/t.log" | head -80
