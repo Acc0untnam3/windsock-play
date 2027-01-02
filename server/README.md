@@ -22,6 +22,10 @@ A small Cloudflare Worker. Cloudflare deploys it from `wrangler.jsonc` in the to
 
 They go to the web version by standard web push, and to the iPhone app through Apple. The app's need a key from Apple's developer site. Secrets: `APNS_KEY` (all the text in the .p8 file), `APNS_KEY_ID` and `APNS_TEAM_ID`.
 
+**Gates.** From about two hours before departure, if there is no gate yet and the month has plenty of units left, it looks every 12 minutes until there is one: at most nine extra checks a flight. It learns from each flight how far ahead that airport names its gates, and stops looking where it never does.
+
+**Lock Screen.** `POST /live` takes the addresses Apple gives the app: one to start a Live Activity, and one for each that is showing. `src/live.js` decides when it starts (about three hours before departure), what it says and when it ends. It uses what is already known, so it costs no units. The one line that matters comes from `now.js`, which the page uses too. iOS ends a Live Activity after eight hours, so a longer flight gets a new one before landing.
+
 **Shared flights.** `GET /s/{code}` answers anyone who has the link, with that one flight's number, places, times, gates, belt and position. It stops three hours after landing, or when sharing is turned off. Someone who follows the link in their own Airsock can get alerts about it. They hear about delays, gates, take-off, landing and bags, never connections or when the traveller leaves home, and it uses no extra units.
 
 **Airports' own times and gates.** Where airports publish them officially, they are used first, and cost no units: gates, new times, cancellations, landing and belts. Paid checks then only find out which plane it is and where it has been, and take over again by themselves if a feed stops. See `src/airports.js`.

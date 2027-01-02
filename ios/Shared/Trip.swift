@@ -45,13 +45,13 @@ struct LiveCard: View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 5) {
                 Name(f: f, now: now, size: 14)
-                Line(f: f, now: now, size: 27)
-            }.padding(EdgeInsets(top: 11, leading: 16, bottom: 7, trailing: 14)).background(Paint(f, now).fill)
+                Line(f: f, now: now, size: 26)
+            }.padding(EdgeInsets(top: 10, leading: 16, bottom: 5, trailing: 14)).background(Paint(f, now).fill)
             HStack(spacing: 12) {
                 Text(line.t).font(.geist(14, .semibold)).foregroundStyle(tone(line.mood)).lineLimit(2).minimumScaleFactor(0.85)
                 Spacer(minLength: 0)
                 if let k = f.glance(now) { KeyView(k: k, size: 18) }
-            }.padding(EdgeInsets(top: 6, leading: 16, bottom: 8, trailing: 16)).frame(minHeight: 46).background(Color.deep)
+            }.padding(EdgeInsets(top: 5, leading: 16, bottom: 7, trailing: 16)).frame(minHeight: 42).background(Color.deep)
         }
     }
 }
