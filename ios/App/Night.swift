@@ -14,11 +14,18 @@ final class Night: MKTileOverlay {
     override func loadTile(at p: MKTileOverlayPath, result: @escaping (Data?, Error?) -> Void) {
         let z = Double(1 << p.z), most = p.z < 7 ? 0.5 : 0.5 * Double(10 - p.z) / 4
         var px = [UInt8](repeating: 0, count: n * n * 4), any = false
-        let cols = (0..<n).map { cos(((Double(p.x) + (Double($0) + 0.5) / Double(n)) / z * 2 - 1) * .pi - lon) }
+        var cols = [Double](repeating: 0, count: n)
+        for x in 0..<n {
+            let at: Double = Double(p.x) + (Double(x) + 0.5) / Double(n), east: Double = (at / z * 2 - 1) * Double.pi
+            cols[x] = cos(east - lon)
+        }
         for y in 0..<n {
-            let lat = atan(sinh(.pi * (1 - 2 * (Double(p.y) + (Double(y) + 0.5) / Double(n)) / z))), a = sin(lat) * sin(dec), b = cos(lat) * cos(dec)
+            let at: Double = (Double(p.y) + (Double(y) + 0.5) / Double(n)) / z
+            let lat: Double = atan(sinh(Double.pi * (1 - 2 * at)))
+            let a: Double = sin(lat) * sin(dec), b: Double = cos(lat) * cos(dec)
             for x in 0..<n {
-                let h = asin(max(-1, min(1, a + b * cols[x]))) * 180 / .pi, t = max(0, min(1, (1 - h) / 15)), k = t * t * (3 - 2 * t) * most
+                let up: Double = max(-1, min(1, a + b * cols[x])), h: Double = asin(up) * 180 / Double.pi
+                let t: Double = max(0, min(1, (1 - h) / 15)), k: Double = t * t * (3 - 2 * t) * most
                 guard k > 0.002 else { continue }
                 any = true; let i = (y * n + x) * 4
                 px[i] = UInt8(3 * k); px[i + 1] = UInt8(10 * k); px[i + 2] = UInt8(32 * k); px[i + 3] = UInt8(255 * k)
