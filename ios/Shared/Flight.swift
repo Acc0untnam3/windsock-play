@@ -2,6 +2,7 @@ import Foundation
 
 /// One flight, as the page hands it over. Times are milliseconds since 1970, like the page's own.
 struct Flight: Codable, Identifiable, Hashable {
+    struct Saying: Codable, Hashable { var t: String; var mood: String }
     struct Sky: Codable, Hashable { var t: Int; var k: Int; var day: Bool }
     var id: String, k: String, num: String
     var airline: String?
@@ -12,6 +13,7 @@ struct Flight: Codable, Identifiable, Hashable {
     var dt: String?, dg: String?, at: String?, ag: String?, belt: String?
     var seat: String?, ref: String?, cabin: String?, aircraft: String?, reg: String?
     var leave: Double?, wa: Sky?, wb: Sky?, next: Double?
+    var line: Saying?
 }
 
 enum Phase { case before, waiting, taxi, air, landed, cancelled }

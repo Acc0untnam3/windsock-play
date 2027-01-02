@@ -16,10 +16,10 @@ final class FlightMap: UIView, MKMapViewDelegate {
                 let a = plain(g); return !a.isEmpty && a == plain(n) && abs(c.latitude - at[1]) < 0.06 && abs(c.longitude - at[0]) < 0.1
             }
         }
-        var lines: [Line], pins: [Pin], wx: [Sky], plane: Plane?, rain: String?, pad: [CGFloat], fit: [[Double]], key: String, follow: Double?, planes: Bool?, gates: [Gate]?, reg: String?
+        var lines: [Line], pins: [Pin], wx: [Sky], plane: Plane?, rain: String?, pad: [CGFloat], fit: [[Double]], key: String, follow: Double?, planes: Bool?, night: Bool?, gates: [Gate]?, reg: String?
     }
     private let map = MKMapView()
-    private var now: Scene?, rain: MKTileOverlay?, placed = ""
+    private var now: Scene?, rain: MKTileOverlay?, night: Night?, placed = ""
     private let note = UILabel()
     private var around: Around!, marks: [Mark] = [], routes: [MKPolyline] = []
     weak var host: UIViewController?
@@ -61,6 +61,7 @@ final class FlightMap: UIView, MKMapViewDelegate {
             rain = nil
             if let u = s.rain { let o = Rain(urlTemplate: u); o.tileSize = CGSize(width: 512, height: 512); o.minimumZ = 0; o.maximumZ = 10; rain = o; map.insertOverlay(o, at: 0, level: .aboveRoads) }
         }
+        dusk()
         if s.pins != was?.pins || s.wx != was?.wx || s.plane != was?.plane {
             map.removeAnnotations(marks)
             marks = s.pins.map { Mark(pt($0.at), .pin($0)) } + s.wx.map { Mark(pt($0.at), .sky($0)) } + (s.plane.map { [Mark(pt($0.at), .plane($0))] } ?? [])
@@ -69,6 +70,12 @@ final class FlightMap: UIView, MKMapViewDelegate {
         place(s)
     }
 
+    /// Night moves about a quarter of a degree a minute, so a new one now and then is enough
+    private func dusk() {
+        let on = now?.night == true
+        if let n = night, !on || n.made.timeIntervalSinceNow < -600 { map.removeOverlay(n); night = nil }
+        if on, night == nil { let n = Night(); night = n; map.insertOverlay(n, at: 0, level: .aboveRoads) }
+    }
     /// Frame the route between the title and the card, again only when what is shown changes
     private func place(_ s: Scene) {
         // Never ask for more edge than there is map
@@ -118,7 +125,7 @@ final class FlightMap: UIView, MKMapViewDelegate {
         if let now { place(now) } }
 
     func mapView(_ m: MKMapView, rendererFor o: MKOverlay) -> MKOverlayRenderer {
-        if let t = o as? MKTileOverlay { let r = MKTileOverlayRenderer(tileOverlay: t); r.alpha = 0.7; return r }
+        if let t = o as? MKTileOverlay { let r = MKTileOverlayRenderer(tileOverlay: t); r.alpha = t is Night ? 1 : 0.7; return r }
         guard let l = o as? MKPolyline else { return MKOverlayRenderer(overlay: o) }
         let r = MKPolylineRenderer(polyline: l), hot = UIColor(red: 1, green: 92 / 255, blue: 38 / 255, alpha: 1)
         r.lineCap = .round
@@ -141,7 +148,7 @@ final class FlightMap: UIView, MKMapViewDelegate {
         let v = m.dequeueReusableAnnotationView(withIdentifier: "dot", for: a) as? Dot; v?.draw(a.what); return v
     }
     func mapView(_ m: MKMapView, didDeselect a: MKAnnotation) { if let j = a as? Jet { around.drop(j) } }
-    func mapView(_ m: MKMapView, regionDidChangeAnimated animated: Bool) { around.moved(); thin() }
+    func mapView(_ m: MKMapView, regionDidChangeAnimated animated: Bool) { around.moved(); thin(); TouchWindow.whenClear("dusk") { [weak self] in self?.dusk() } }
     func mapViewDidChangeVisibleRegion(_ m: MKMapView) { around.moving() }
     /// Down among the gates, the routes fade so they don't cover them
     private func thin() {

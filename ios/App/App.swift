@@ -33,6 +33,7 @@ import WidgetKit
     }
     func application(_ a: UIApplication, didFinishLaunchingWithOptions o: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         UNUserNotificationCenter.current().delegate = self
+        Live.watch()
         #if DEBUG
         setvbuf(stdout, nil, _IOLBF, 0) // so notes reach the build log straight away
         if CommandLine.arguments.contains("-draw") { Draw.all() }
@@ -101,6 +102,23 @@ final class TouchWindow: UIWindow {
             let r = ImageRenderer(content: v); r.scale = 3
             try? r.uiImage?.pngData()?.write(to: dir.appendingPathComponent("\(s)-\(n).png"))
         } }
+        // The Lock Screen and the Dynamic Island
+        for (n, f) in l { guard let f else { continue }
+            let says: [String: (String, String)] = ["before": ("Leave for the airport by 17:50", ""), "late": ("Leaving 45m late, arriving 36m late", "bad"), "go": ("Be at gate B36 by 20:00", ""), "air": ("Sunset on the left", ""), "landed": ("Bags on belt 7", "good"), "cancelled": ("Ask the airline to move you to another flight", "bad")]
+            guard let w = says[n] else { continue }
+            var g = f; g.line = .init(t: w.0, mood: w.1)
+            let t = Trip(g), c = Trip.ContentState(g, now), x = t.flight(c), say = c.saying(t, old: false)
+            func keep(_ v: some View, _ s: String) { let r = ImageRenderer(content: v.environment(\.colorScheme, .dark)); r.scale = 3; try? r.uiImage?.pngData()?.write(to: dir.appendingPathComponent("\(s)-\(n).png")) }
+            let card = LiveCard(f: x, line: say, now: now).frame(width: 364).fixedSize(horizontal: false, vertical: true)
+            let h = UIHostingController(rootView: card).sizeThatFits(in: CGSize(width: 364, height: 2000)).height
+            print("size: live-\(n) needs \(Int(h.rounded(.up))) of 160\(h > 160 ? " TOO TALL" : "")")
+            keep(card.clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous)), "live")
+            keep(VStack(spacing: 14) {
+                HStack { IslandLeft(f: x, now: now); Spacer(); IslandRight(f: x, now: now) }.padding(.horizontal, 10).frame(width: 240, height: 37).background(Capsule().fill(.black))
+                VStack(spacing: 6) { HStack(alignment: .top) { IslandEnd(f: x, out: true, now: now); Spacer(); IslandMiddle(f: x, now: now); Spacer(); IslandEnd(f: x, out: false, now: now) }; IslandFoot(f: x, line: say, now: now) }.padding(16).frame(width: 371).background(RoundedRectangle(cornerRadius: 42).fill(.black))
+                IslandDot(f: x, now: now).frame(width: 30, height: 30).padding(4).background(Circle().fill(.black))
+            }.padding(8).background(Color(0x3A4654)), "island")
+        }
         // How tall each needs to be, against the room it has
         for (n, f) in l { guard let f else { continue }
             for (s, fam, z) in sizes.prefix(3) {

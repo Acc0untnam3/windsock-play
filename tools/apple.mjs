@@ -1,7 +1,7 @@
 // Checks the four Apple secrets and registers Airsock's app IDs. Runs only on GitHub, never prints a secret, and is safe to run again.
 import { createPrivateKey, sign } from 'node:crypto';
 
-const IDS = { 'app.windsock.flights': 'Airsock', 'app.windsock.flights.widget': 'Airsock Widget' };
+const IDS = { 'app.windsock.flights': 'Airsock', 'app.windsock.flights.widget': 'Airsock Widget', 'app.windsock.flights.share': 'Airsock Share' };
 const { ISSUER = '', KEY_ID = '', KEY = '', TEAM = '' } = process.env;
 const esc = (s) => String(s).replace(/%/g, '%25').replace(/\r?\n/g, '%0A');
 const say = (t, s) => console.log(`::notice title=${t}::${esc(s)}`);
@@ -35,7 +35,7 @@ try {
     let id = (await api(`/v1/bundleIds?filter[identifier]=${identifier}&limit=200`)).data.find((b) => b.attributes.identifier === identifier), made = !id;
     id ??= (await api('/v1/bundleIds', 'POST', { data: { type: 'bundleIds', attributes: { identifier, name, platform: 'IOS' } } })).data;
     if (id.attributes.seedId && id.attributes.seedId !== TEAM) console.log(`${identifier}: its prefix differs from APPLE_TEAM_ID`);
-    const on = (await api(`/v1/bundleIds/${id.id}/bundleIdCapabilities`)).data.map((c) => c.attributes.capabilityType), want = identifier.endsWith('.widget') ? ['APP_GROUPS'] : ['APP_GROUPS', 'PUSH_NOTIFICATIONS'], add = want.filter((c) => !on.includes(c));
+    const on = (await api(`/v1/bundleIds/${id.id}/bundleIdCapabilities`)).data.map((c) => c.attributes.capabilityType), want = identifier !== 'app.windsock.flights' ? ['APP_GROUPS'] : ['APP_GROUPS', 'PUSH_NOTIFICATIONS'], add = want.filter((c) => !on.includes(c));
     for (const capabilityType of add) await api('/v1/bundleIdCapabilities', 'POST', { data: { type: 'bundleIdCapabilities', attributes: { capabilityType }, relationships: { bundleId: { data: { type: 'bundleIds', id: id.id } } } } });
     say(identifier, `${made ? 'Registered' : 'Already registered'}. ${add.length ? `Turned on ${add.join(' and ')}` : 'Everything it needs is on'}`);
   }

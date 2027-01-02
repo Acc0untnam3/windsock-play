@@ -1,3 +1,4 @@
+import ActivityKit
 import SwiftUI
 import WidgetKit
 
@@ -55,4 +56,23 @@ struct FlightWidget: Widget {
     }
 }
 
-@main struct Widgets: WidgetBundle { var body: some Widget { FlightWidget() } }
+/// The flight on the Lock Screen and in the Dynamic Island. The drawings are in Shared/Trip.swift
+struct TripLive: Widget {
+    var body: some WidgetConfiguration {
+        ActivityConfiguration(for: Trip.self) { c in
+            LiveCard(f: c.attributes.flight(c.state), line: c.state.saying(c.attributes, old: c.isStale), now: .now)
+                .activityBackgroundTint(.deep).activitySystemActionForegroundColor(.white).widgetURL(c.attributes.url)
+        } dynamicIsland: { c in
+            let f = c.attributes.flight(c.state), now = Date.now
+            return DynamicIsland {
+                DynamicIslandExpandedRegion(.leading) { IslandEnd(f: f, out: true, now: now) }
+                DynamicIslandExpandedRegion(.trailing) { IslandEnd(f: f, out: false, now: now) }
+                DynamicIslandExpandedRegion(.center) { IslandMiddle(f: f, now: now) }
+                DynamicIslandExpandedRegion(.bottom) { IslandFoot(f: f, line: c.state.saying(c.attributes, old: c.isStale), now: now) }
+            } compactLeading: { IslandLeft(f: f, now: now) } compactTrailing: { IslandRight(f: f, now: now) } minimal: { IslandDot(f: f, now: now) }
+                .keylineTint(.orange1).widgetURL(c.attributes.url)
+        }
+    }
+}
+
+@main struct Widgets: WidgetBundle { var body: some Widget { FlightWidget(); TripLive() } }

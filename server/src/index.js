@@ -18,7 +18,7 @@ export default {
     if (origin && origin != SITE && origin != APP) return json({ error: "This server only works with Airsock." }, 403);
     if (req.method == "OPTIONS") return new Response(null, { status: 204, headers: { ...head, "access-control-allow-methods": "GET, POST, PUT", "access-control-allow-headers": "x-windsock-device, x-windsock-fresh, content-type", "access-control-max-age": "86400" } });
     const desk = env.DESK?.get(env.DESK.idFromName("owner"));
-    if (desk && /^\/(link|now|guests|follow|push|watch|share|vault|recover|s\/[0-9a-f]{32}|fd\/.+)$/.test(u.pathname)) {
+    if (desk && /^\/(link|now|live|guests|follow|push|watch|share|vault|recover|s\/[0-9a-f]{32}|fd\/.+)$/.test(u.pathname)) {
       const r = await desk.fetch(req), out = new Response(r.body, r);
       for (const [k, v] of Object.entries(head)) out.headers.set(k, v);
       out.headers.set("access-control-expose-headers", "x-windsock-left, x-windsock-age");

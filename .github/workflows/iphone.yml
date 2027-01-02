@@ -38,7 +38,7 @@ jobs:
           xcodebuild -version
           xcodebuild build -project ios/Windsock.xcodeproj -scheme Windsock -configuration Debug -destination 'generic/platform=iOS Simulator' ARCHS=x86_64 \
             -derivedDataPath "$RUNNER_TEMP/dd" > "$RUNNER_TEMP/build.log" 2>&1 || { grep -aE "error:" "$RUNNER_TEMP/build.log" | sort -u | head -60; tail -5 "$RUNNER_TEMP/build.log"; exit 1; }
-          grep -aE "warning:.*ios/(App|Shared|Widget)" "$RUNNER_TEMP/build.log" | sort -u | head -20 || true
+          grep -aE "warning:.*ios/(App|Shared|Widget|Share|Reader)" "$RUNNER_TEMP/build.log" | sort -u | head -20 || true
       - name: Draw it
         run: |
           set -eu
@@ -103,6 +103,7 @@ jobs:
           # The widget and the app share a folder. An unsigned build forgets that, so note it here for the real signature in the next step
           A="$X/Products/Applications/Windsock.app"
           codesign -f -s - --entitlements ios/Widget/Widget.entitlements "$A/PlugIns/WindsockWidget.appex"
+          codesign -f -s - --entitlements ios/Share/Share.entitlements "$A/PlugIns/WindsockShare.appex"
           codesign -f -s - --entitlements ios/App/Windsock.entitlements "$A"
       - name: Sign and send to TestFlight
         env:

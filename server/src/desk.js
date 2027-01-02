@@ -6,7 +6,8 @@ import { airport, covers, overlay } from "./airports.js";
 import { inUS, notices, usNow } from "./us.js";
 import { SITE, shared } from "./positions.js";
 import { encryptPush, newVapid, vapidHeader } from "./push.js";
-import { appKeys, appStatus, sendApp } from "./apns.js";
+import { appKeys, appStatus, sendApp, sendLive } from "./apns.js";
+import { step, wakeAt } from "./live.js";
 const MAX = 10, GUESTS = 40, CAP = 390, POOL = 150, EACH = 100, SPARE = 30, GAP = 1200, DAY = 24 * H, STAY = 6 * DAY, SWEEP = 12 * H, BIG = 1_500_000, SMALL = 500_000;
 const OWNER = "o", keyFor = (who, k) => who === OWNER ? k : `${k}@${who}`, vaultFor = who => who === OWNER ? "vault" : `vault:${who}`;
 const guestsUsed = s => Object.values(s.use || {}).reduce((a, b) => a + b, 0), total = s => Math.max(0, CAP - (s.units || 0));
@@ -105,6 +106,7 @@ export class Desk {
     try {
       if (p === "/now" && req.method === "GET") return await this.now(id);
       if (p === "/push") return await this.push(req, s, id, req.method === "POST" ? await body(4000) : null);
+      if (p === "/live" && req.method === "POST") return await this.screen(id, await body(2000));
       if (p === "/guests" && req.method === "POST" && owner) { s.closed = (await body(100)).off ? 1 : 0; await this.store.put("s", s); await this.wake(now + 1000); return say(about()); }
       if (p === "/watch" && req.method === "POST") return await this.watch(s, id, who, await body(60_000));
       if (p === "/share" && req.method === "POST") return await this.share(id, who, await body(200));
@@ -193,6 +195,7 @@ export class Desk {
     for (const [k, c] of await this.store.list({ prefix: "c:" })) if (now - c.at > (/^c:\/(aircrafts|flights\/[^/]+\/delays|airports\/iata\/[A-Z]+\/stats)/.test(k) ? STAY : 3 * DAY)) await this.store.delete(k);
     for (const [d, x] of Object.entries(s.devices || {})) if (x.who !== OWNER && now - x.seen > (s.vaults[x.who] ? 180 : 45) * DAY) delete s.devices[d];
     for (const o of Object.keys(s.vaults || {})) if (o !== OWNER && now - s.vaults[o].at > 180 * DAY && !Object.values(s.devices).some(d => d.who === o)) { delete s.vaults[o]; await this.store.delete(vaultFor(o)); }
+    const lives = await this.store.get("live"); if (lives) { for (const d in lives) if (!s.devices?.[d]) delete lives[d]; await this.store.put("live", lives); }
     s.swept = now; await this.store.put("s", s);
   }
   async watch(s, id, who, b) {
@@ -226,7 +229,7 @@ export class Desk {
       const who = w.who || OWNER;
       w.cov = { d: covers(w.from, this.env), a: covers(w.to, this.env), u: inUS(w.a.tz) || inUS(w.b.tz) };
       let p = plan(w, now, leftFor(s, who), share(who));
-      if (p.over) { if (now > times(w, now).e + 6 * H) { for (const t in shares) if (shares[t].k === id(w)) delete shares[t]; delete all[id(w)]; } else next = Math.min(next, times(w, now).e + 6 * H + M); if (all[id(w)]) await this.alert(w, all, subs, s, now, shares); continue; }
+      if (p.over) { if (now > times(w, now).e + 6 * H) { for (const t in shares) if (shares[t].k === id(w)) delete shares[t]; delete all[id(w)]; } else next = Math.min(next, times(w, now).e + 6 * H + M); if (all[id(w)]) { await this.alert(w, all, subs, s, now, shares); next = Math.min(next, await this.lock(w, all, s)); } continue; }
       if (p.dep || p.arr || p.us) await this.board(w, p);
       if (p.track && w.s.reg) await this.look(w);
       if (key && (p.paid || (p = plan(w, now, leftFor(s, who), share(who))).paid)) {
@@ -251,7 +254,7 @@ export class Desk {
       }
       heed(w, Date.now());
       await this.alert(w, all, subs, s, Date.now(), shares);
-      p = plan(w, Date.now(), leftFor(s, who), share(who)); next = Math.min(next, p.over ? now + 10 * M : p.next);
+      p = plan(w, Date.now(), leftFor(s, who), share(who)); next = Math.min(next, p.over ? now + 10 * M : p.next, await this.lock(w, all, s));
     }
     await this.sweep(s, now);
     await this.store.put("w", all); await this.store.put("shares", shares); await this.store.put("subs", subs);
@@ -271,6 +274,36 @@ export class Desk {
     const r = await shared(w.s.reg, this.env).catch(() => null), a = r?.ac?.[0], now = Date.now();
     w.s.looked = now;
     if (a) see(w, { lat: a.lat, lon: a.lon, ground: a.alt_baro === "ground", alt: a.alt_baro === "ground" ? 0 : +a.alt_baro || 0, speed: a.gs == null ? null : +a.gs, track: +a.track || 0, at: now - (+a.seen_pos || +a.seen || 0) * 1000 }, now);
+  }
+
+  // ---- the iPhone's Lock Screen
+  // A phone says where to send: once so the flight can appear by itself, and once for each flight showing
+  async screen(id, b) {
+    const hex = t => typeof t === "string" && /^[0-9a-f]{64,512}$/.test(t), l = (await this.store.get("live")) || {}, L = l[id] ||= {};
+    if (b.off) delete l[id];
+    else if (hex(b.start)) L.start = b.start;
+    else if (typeof b.k === "string" && b.k.length < 40 && (b.ended || hex(b.token))) {
+      L.act ||= {}; L.begun ||= {};
+      if (b.ended) delete L.act[b.k]; else { L.act[b.k] = { at: L.act[b.k]?.at || Date.now(), sent: 0, t: b.token }; L.begun[b.k] ||= Date.now(); }
+      const old = Date.now() - 4 * DAY; for (const k in L.begun) if (L.begun[k] < old) { delete L.begun[k]; delete L.act[k]; if (L.long) delete L.long[k]; }
+    } else throw 0;
+    await this.store.put("live", l); await this.wake(Date.now() + 2000);
+    return say({ ok: true });
+  }
+  // Saved before anything is sent, because a phone may write here while we wait for Apple
+  async lock(w, all, s) {
+    const now = Date.now(), lives = (await this.store.get("live")) || {}, who = w.by.filter(d => lives[d] && s.devices?.[d]);
+    if (!who.length || !appKeys(this.env)) return Infinity;
+    const out = who.map(d => [d, step(w, lives[d], now, w.conn && all[keyFor(w.who || OWNER, w.conn.k)])]).filter(x => x[1]);
+    await this.store.put("live", lives);
+    for (const [d, m] of out) {
+      const r = await sendLive(this.store, this.env, m); if (r === "ok") continue;
+      const l = (await this.store.get("live")) || {}, L = l[d]; if (!L) continue;
+      if (m.event === "start") { delete L.begun?.[w.k]; if (r === "gone") delete L.start; } // try again next time
+      else if (r === "gone") delete L.act?.[w.k];
+      await this.store.put("live", l);
+    }
+    return wakeAt(w, now);
   }
 
   // ---- notifications

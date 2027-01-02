@@ -15,14 +15,21 @@ async function pass(store, { k, id, team }) {
   return t;
 }
 // Says "ok", "gone" when the app was removed, or Apple's own word for what is wrong
-export async function sendApp(store, env, token, msg) {
+export const sendApp = (store, env, token, msg) => post(store, env, token, { "apns-topic": TOPIC, "apns-push-type": "alert", "apns-priority": "10", "apns-expiration": String(Math.floor(Date.now() / 1000) + 7200) },
+  { aps: { alert: { title: msg.title, body: msg.body }, sound: "default", "thread-id": msg.k || "airsock", "content-available": 1 }, k: msg.k });
+// The Lock Screen. m: { event: start, update or end, token, state, about, stale, dismiss, loud }
+export function sendLive(store, env, m) {
+  const at = t => Math.floor(t / 1000), aps = { timestamp: at(Date.now()), event: m.event, "content-state": m.state, ...m.stale ? { "stale-date": at(m.stale) } : {}, ...m.dismiss ? { "dismissal-date": at(m.dismiss) } : {} };
+  if (m.event === "start") Object.assign(aps, { "attributes-type": "Trip", attributes: m.about, "input-push-token": 1, alert: { title: `${m.about.num} to ${m.about.toCity}`, body: m.state.line || "Your flight is on the Lock Screen." } });
+  return post(store, env, m.token, { "apns-topic": `${TOPIC}.push-type.liveactivity`, "apns-push-type": "liveactivity", "apns-priority": m.loud ? "10" : "5", "apns-expiration": String(at(Date.now()) + 1800) }, { aps });
+}
+async function post(store, env, token, head, body) {
   const keys = appKeys(env);
   if (!keys) return "nokey";
   let t;
   try { t = await pass(store, keys); } catch { return "BadKey"; }
-  const body = { aps: { alert: { title: msg.title, body: msg.body }, sound: "default", "thread-id": msg.k || "airsock", "content-available": 1 }, k: msg.k };
   try {
-    const r = await fetch(`https://api.push.apple.com/3/device/${token}`, { method: "POST", headers: { authorization: `bearer ${t}`, "apns-topic": TOPIC, "apns-push-type": "alert", "apns-priority": "10", "apns-expiration": String(Math.floor(Date.now() / 1000) + 7200) }, body: JSON.stringify(body), signal: AbortSignal.timeout(8000) });
+    const r = await fetch(`https://api.push.apple.com/3/device/${token}`, { method: "POST", headers: { authorization: `bearer ${t}`, ...head }, body: JSON.stringify(body), signal: AbortSignal.timeout(8000) });
     if (r.ok) { await r.body?.cancel(); return "ok"; }
     const why = (await r.json().catch(() => ({})))?.reason || String(r.status);
     if (/ProviderToken/.test(why)) await store.delete("apns");

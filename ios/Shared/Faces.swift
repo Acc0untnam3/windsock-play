@@ -46,7 +46,7 @@ private struct Empty: View {
     }
 }
 
-private struct Name: View {
+struct Name: View {
     var f: Flight, now: Date, size: CGFloat, long = false
     var body: some View {
         HStack(spacing: 6) {
@@ -96,7 +96,7 @@ private struct Small: View {
 }
 
 /// Both ends of the flight, like a line on a departure board
-private struct Line: View {
+struct Line: View {
     var f: Flight, now: Date, size: CGFloat, full = false
     var body: some View {
         HStack(alignment: .center, spacing: full ? 9 : 8) {

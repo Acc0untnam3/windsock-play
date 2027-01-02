@@ -43,10 +43,19 @@ final class Screen: UIViewController, WKScriptMessageHandler, WKUIDelegate, WKNa
     func open(_ id: String) { if ready { call("open", id) } else { waiting = id } }
     /// Tell the page whether a widget is in use, so the server keeps its flights fresh
     func back() {
+        if ready {
+            web.evaluateJavaScript("windsock.live(\(Live.allowed))")
+            if let f = Inbox.take() { shared(f) }
+        }
         WidgetCenter.shared.getCurrentConfigurations { r in
             let on = ((try? r.get()) ?? []).isEmpty == false
             DispatchQueue.main.async { if self.ready { self.web.evaluateJavaScript("windsock.widget(\(on))") } }
         }
+    }
+    /// Words and codes from a booking or a picture, for the page to find the flights in
+    private func shared(_ f: Reader.Found) {
+        guard let d = try? JSONEncoder().encode(f), let s = String(data: d, encoding: .utf8) else { return }
+        web.evaluateJavaScript("windsock.shared(\(s))")
     }
     private func call(_ f: String, _ v: String) {
         guard let d = try? JSONEncoder().encode([v]), let s = String(data: d, encoding: .utf8) else { return }
@@ -79,7 +88,10 @@ final class Screen: UIViewController, WKScriptMessageHandler, WKUIDelegate, WKNa
             }
         case "solid": if let s = try? JSONDecoder().decode(Glass.Solid.self, from: d) { page.solid = s }
         case "map": if let s = try? JSONDecoder().decode(FlightMap.Scene.self, from: d) { map.show(s) }
-        case "flights": if let s = try? JSONDecoder().decode(Book.self, from: d) { s.save(); WidgetCenter.shared.reloadAllTimelines() }
+        case "flights": if let s = try? JSONDecoder().decode(Book.self, from: d) { s.save(); WidgetCenter.shared.reloadAllTimelines(); Live.sync(s) }
+        case "read":
+            guard let o = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any], let im = (o["im"] as? String).flatMap({ Data(base64Encoded: $0) }) else { return shared(.init()) }
+            Task { let f = await Task.detached { Reader.picture(im) }.value; self.shared(f) }
         default: break
         }
     }
