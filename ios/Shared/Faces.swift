@@ -115,7 +115,7 @@ private struct Line: View {
     }
     private func end(_ out: Bool) -> some View {
         let late = out ? f.lateD : f.lateA, z = out ? f.zoneA : f.zoneB, t = out ? f.leaves : f.lands, side: HorizontalAlignment = out ? .leading : .trailing, when = f.on(t, z, now)
-        return VStack(alignment: side, spacing: full ? 4 : 3) {
+        return VStack(alignment: side, spacing: full ? 4 : 2) {
             if full {
                 Text(out ? f.from : f.to).font(.board(27)).foregroundStyle(.white)
                 Text(out ? f.fromCity : f.toCity).font(.geist(13)).foregroundStyle(.white.opacity(0.85)).lineLimit(1).minimumScaleFactor(0.7)
@@ -141,7 +141,7 @@ private struct Medium: View {
             VStack(alignment: .leading, spacing: 0) {
                 Name(f: f, now: now, size: 14, long: true)
                 Spacer(minLength: 2)
-                if f.cancelled { Count(f: f, now: now, size: 33) } else { Line(f: f, now: now, size: 32) }
+                if f.cancelled { Count(f: f, now: now, size: 33) } else { Line(f: f, now: now, size: 29) }
                 Spacer(minLength: 2)
             }.padding(EdgeInsets(top: 12, leading: 16, bottom: 5, trailing: 14))
             Tear()
@@ -165,7 +165,7 @@ private struct Large: View {
                 Name(f: f, now: now, size: 15, long: true)
                 Spacer(minLength: 4)
                 if f.cancelled { Count(f: f, now: now, size: 38); Spacer(minLength: 4) }
-                Line(f: f, now: now, size: f.cancelled ? 26 : 41, full: true)
+                Line(f: f, now: now, size: f.cancelled ? 30 : 41, full: !f.cancelled)
                 Spacer(minLength: 4)
             }.padding(EdgeInsets(top: 14, leading: 18, bottom: 9, trailing: 16))
             Tear()
