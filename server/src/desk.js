@@ -55,7 +55,24 @@ export class Desk {
     if (s.reset !== reset) Object.assign(s, { reset, devices: {} }); // the next device to connect is the owner's
     if (s.kh !== kh) Object.assign(s, { kh, units: 0, use: {} });
     if (s.month !== month()) Object.assign(s, { month: month(), units: 0, use: {} });
+    const to = (this.env.OWNER_ID || "").trim().toLowerCase();
+    if (/^[0-9a-f]{16}$/.test(to) && s.given !== to && Object.values(s.devices).some(d => d.who === to)) await this.give(s, to);
     return { key, s };
+  }
+  // Whoever runs the server can name the owner, by the account ID shown in their Settings. The two change places:
+  // everyone stays connected, and each keeps their own flights, alerts, links and backup
+  async give(s, to) {
+    const turn = w => w === OWNER ? to : w === to ? OWNER : w, all = await this.flights(), next = {}, shares = (await this.store.get("shares")) || {}, mine = await this.store.get(vaultFor(OWNER)), theirs = await this.store.get(vaultFor(to));
+    const key = k => { const i = k.lastIndexOf("@"), raw = i < 0 ? k : k.slice(0, i); return keyFor(turn(i < 0 ? OWNER : k.slice(i + 1)), raw); };
+    for (const k in all) next[key(k)] = { ...all[k], who: turn(all[k].who || OWNER) };
+    for (const t in shares) shares[t].k = key(shares[t].k);
+    for (const d of Object.values(s.devices)) d.who = turn(d.who);
+    const { [OWNER]: a, [to]: b, ...rest } = s.vaults || {};
+    s.vaults = { ...rest, ...b ? { [OWNER]: b } : {}, ...a ? { [to]: a } : {} };
+    if (s.use) delete s.use[to];
+    s.given = to;
+    for (const [at, v] of [[vaultFor(OWNER), theirs], [vaultFor(to), mine]]) if (v) await this.store.put(at, v); else await this.store.delete(at);
+    await this.store.put("w", next); await this.store.put("shares", shares); await this.store.put("s", s);
   }
 
   async handle(req) {
@@ -80,7 +97,7 @@ export class Desk {
     if (now - (s.swept || 0) > DAY) await this.tidy(now + 1000); // overdue for a clear-out
     const who = me.who, owner = who === OWNER;
     if (!owner && s.closed) return say({ code: "guests" }, 403);
-    const about = () => ({ left: leftFor(s, who), cap: owner ? CAP : EACH, owner, devices: Object.values(s.devices).filter(d => d.who === who).length, ...owner ? { guests: people(), guestUnits: guestsUsed(s), guestCap: POOL, closed: !!s.closed } : {} });
+    const about = () => ({ left: leftFor(s, who), cap: owner ? CAP : EACH, owner, devices: Object.values(s.devices).filter(d => d.who === who).length, ...owner ? { guests: people(), guestUnits: guestsUsed(s), guestCap: POOL, closed: !!s.closed } : { id: who } });
     if (u.pathname === "/link") return say(about());
     const p = u.pathname, body = async max => { const t = await req.text(); if (t.length > max) throw 0; return JSON.parse(t); };
     try {

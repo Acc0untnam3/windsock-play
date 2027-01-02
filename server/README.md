@@ -11,6 +11,7 @@ A small Cloudflare Worker. Cloudflare deploys it from `wrangler.jsonc` in the to
 - The owner's devices were connected first. Anyone else who opens Airsock is connected as a guest automatically, with nothing to enter.
 - Guests share at most 150 units a month, and each can use up to 100, so the owner always has the rest. There can be 40 guest devices at once. The owner can pause guests in Settings.
 - To add another of the owner's devices, enter the recovery code from Backup and sync on it.
+- To make someone else the owner, such as yourself on a new phone, add a variable called `OWNER_ID` holding the account ID from their Settings, under Flight data. The two change places, and nobody loses anything.
 - It stops at 390 units a month, just under the free allowance.
 - An airport's departure or arrival board, used to find another flight, costs 2 units for 12 hours. It is only fetched when someone taps for it, and is shared for 20 minutes.
 - The list of places an airport flies to, used by Explore, costs 6 units and is kept for 6 days for everyone.
