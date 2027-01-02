@@ -19,6 +19,8 @@ A small Cloudflare Worker. Cloudflare deploys it from `wrangler.jsonc` in the to
 
 **Alerts.** Sends notifications while the app is closed. It checks positions for free, and spends units mostly in the last hours before departure and just after landing: at most 12 checks a flight, fewer when the month is running low, with some always held back for landing.
 
+They go to the web version by standard web push, and to the iPhone app through Apple. The app's need a key from Apple's developer site. Secrets: `APNS_KEY` (all the text in the .p8 file), `APNS_KEY_ID` and `APNS_TEAM_ID`.
+
 **Shared flights.** `GET /s/{code}` answers anyone who has the link, with that one flight's number, places, times, gates, belt and position. It stops three hours after landing, or when sharing is turned off. Someone who follows the link in their own Airsock can get alerts about it. They hear about delays, gates, take-off, landing and bags, never connections or when the traveller leaves home, and it uses no extra units.
 
 **Backup and sync.** Keeps one copy of each person's flights, encrypted on the phone with a recovery code that the server never sees. A device that proves it has the code is connected as that person. A guest's unused backup is deleted after about six months.

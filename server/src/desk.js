@@ -4,6 +4,7 @@
 import { M, H, read, see, times, tell, plan, leaveBy } from "./flight.js";
 import { SITE, shared } from "./positions.js";
 import { encryptPush, newVapid, vapidHeader } from "./push.js";
+import { appKeys, appStatus, sendApp } from "./apns.js";
 const MAX = 10, GUESTS = 40, CAP = 390, POOL = 150, EACH = 100, SPARE = 30, GAP = 1200, DAY = 24 * H, STAY = 6 * DAY, SWEEP = 12 * H, BIG = 1_500_000, SMALL = 500_000;
 const OWNER = "o", keyFor = (who, k) => who === OWNER ? k : `${k}@${who}`, vaultFor = who => who === OWNER ? "vault" : `vault:${who}`;
 const guestsUsed = s => Object.values(s.use || {}).reduce((a, b) => a + b, 0), total = s => Math.max(0, CAP - (s.units || 0));
@@ -60,7 +61,10 @@ export class Desk {
   async handle(req) {
     const u = new URL(req.url), { key, s } = await this.load();
     const list = Object.values(s.devices || {}), people = () => new Set(Object.values(s.devices).filter(d => d.who !== OWNER).map(d => d.who)).size;
-    if (u.pathname === "/status") return say({ key: !!key, devices: list.filter(d => d.who === OWNER).length, guests: key ? people() : 0 });
+    if (u.pathname === "/status") {
+      if (!this.app || Date.now() - this.app.at > 2 * M) this.app = { at: Date.now(), t: await appStatus(this.store, this.env) };
+      return say({ app: this.app.t, key: !!key, devices: list.filter(d => d.who === OWNER).length, guests: key ? people() : 0 });
+    }
     if (!key) return say({ code: "nokey" }, 503);
     const token = req.headers.get("x-windsock-device") || "";
     if (!/^[0-9a-f]{64}$/.test(token)) return say({ code: "locked" }, 403);
@@ -228,17 +232,28 @@ export class Desk {
   }
   async vapid() { let v = await this.store.get("vapid"); if (!v) await this.store.put("vapid", v = await newVapid()); return v; }
   async send(ids, subs, msg) {
-    const v = await this.vapid();
-    for (const d of ids) if (subs[d]) try {
+    const v = await this.vapid(), got = [];
+    for (const d of ids) if (subs[d]?.app) { // the iPhone app
+      const r = await sendApp(this.store, this.env, subs[d].app, msg); got.push(r);
+      if (r === "gone") delete subs[d];
+    } else if (subs[d]) try {
       const r = await fetch(subs[d].endpoint, { method: "POST", headers: { authorization: await vapidHeader(subs[d].endpoint, v, SITE), "content-encoding": "aes128gcm", "content-type": "application/octet-stream", ttl: "7200", urgency: "high" }, body: await encryptPush(subs[d], JSON.stringify(msg)), signal: AbortSignal.timeout(8000) });
       await r.body?.cancel(); if (r.status === 404 || r.status === 410) delete subs[d];
     } catch {}
+    return got;
   }
   async push(req, s, id, b) {
     const v = await this.vapid(), subs = (await this.store.get("subs")) || {};
     if (!b) return say({ key: v.pub, on: !!subs[id] });
+    let sent;
     if (b.off) delete subs[id];
-    else {
+    else if (b.app) {
+      if (!/^[0-9a-f]{64,200}$/.test(b.app)) throw 0;
+      if (!appKeys(this.env)) return say({ code: "noapp" }, 503);
+      const first = !subs[id]?.app;
+      subs[id] = { app: b.app };
+      if (first || b.test) [sent] = await this.send([id], subs, { title: "Airsock alerts are on", body: "You'll hear when your flight's time or gate changes, and about anything else that matters." });
+    } else {
       // Only the browsers' own notification services
       const e = new URL(b.sub?.endpoint);
       if (e.protocol !== "https:" || !/(^|\.)(push\.apple\.com|fcm\.googleapis\.com|push\.services\.mozilla\.com|notify\.windows\.com)$/.test(e.hostname) || !/^[\w-]{80,100}$/.test(b.sub.keys?.p256dh) || !/^[\w-]{20,30}$/.test(b.sub.keys?.auth)) throw 0;
@@ -247,7 +262,7 @@ export class Desk {
       if (first || b.test) await this.send([id], subs, { title: "Airsock alerts are on", body: "You'll hear about delays, gates, take-off, landing and your bags." });
     }
     await this.store.put("subs", subs); await this.wake(Date.now() + 2000);
-    return say({ key: v.pub, on: !!subs[id] });
+    return say({ key: v.pub, on: !!subs[id], sent });
   }
 
   // ---- shared links: anyone with the link sees one flight, until 3 hours after it lands

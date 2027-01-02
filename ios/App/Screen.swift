@@ -68,6 +68,15 @@ final class Screen: UIViewController, WKScriptMessageHandler, WKUIDelegate, WKNa
             if CommandLine.arguments.contains("-roam") { DispatchQueue.main.asyncAfter(deadline: .now() + 6) { self.map.roam() } }
             #endif
             if let w = waiting { waiting = nil; DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { self.call("open", w) } }
+        case "alerts":
+            let ask = ((try? JSONSerialization.jsonObject(with: d)) as? [String: Any])?["ask"] as? Bool ?? false
+            AppDelegate.address(ask: ask) { [weak self] o in
+                #if DEBUG
+                print("page: alerts", o.keys.joined())
+                #endif
+                guard let j = try? JSONSerialization.data(withJSONObject: o), let s = String(data: j, encoding: .utf8) else { return }
+                self?.web.evaluateJavaScript("windsock.pushed(\(s))")
+            }
         case "solid": if let s = try? JSONDecoder().decode(Glass.Solid.self, from: d) { page.solid = s }
         case "map": if let s = try? JSONDecoder().decode(FlightMap.Scene.self, from: d) { map.show(s) }
         case "flights": if let s = try? JSONDecoder().decode(Book.self, from: d) { s.save(); WidgetCenter.shared.reloadAllTimelines() }

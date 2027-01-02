@@ -35,9 +35,9 @@ try {
     let id = (await api(`/v1/bundleIds?filter[identifier]=${identifier}&limit=200`)).data.find((b) => b.attributes.identifier === identifier), made = !id;
     id ??= (await api('/v1/bundleIds', 'POST', { data: { type: 'bundleIds', attributes: { identifier, name, platform: 'IOS' } } })).data;
     if (id.attributes.seedId && id.attributes.seedId !== TEAM) console.log(`${identifier}: its prefix differs from APPLE_TEAM_ID`);
-    const has = (await api(`/v1/bundleIds/${id.id}/bundleIdCapabilities`)).data.some((c) => c.attributes.capabilityType === 'APP_GROUPS');
-    if (!has) await api('/v1/bundleIdCapabilities', 'POST', { data: { type: 'bundleIdCapabilities', attributes: { capabilityType: 'APP_GROUPS' }, relationships: { bundleId: { data: { type: 'bundleIds', id: id.id } } } } });
-    say(identifier, `${made ? 'Registered' : 'Already registered'}, shared folder ${has ? 'was on' : 'turned on'}`);
+    const on = (await api(`/v1/bundleIds/${id.id}/bundleIdCapabilities`)).data.map((c) => c.attributes.capabilityType), want = identifier.endsWith('.widget') ? ['APP_GROUPS'] : ['APP_GROUPS', 'PUSH_NOTIFICATIONS'], add = want.filter((c) => !on.includes(c));
+    for (const capabilityType of add) await api('/v1/bundleIdCapabilities', 'POST', { data: { type: 'bundleIdCapabilities', attributes: { capabilityType }, relationships: { bundleId: { data: { type: 'bundleIds', id: id.id } } } } });
+    say(identifier, `${made ? 'Registered' : 'Already registered'}. ${add.length ? `Turned on ${add.join(' and ')}` : 'Everything it needs is on'}`);
   }
   const app = (await api('/v1/apps?filter[bundleId]=app.windsock.flights')).data.find((a) => a.attributes.bundleId === 'app.windsock.flights');
   say('App Store Connect', app ? 'The app page exists' : 'No app page yet');

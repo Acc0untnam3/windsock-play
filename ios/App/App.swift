@@ -1,10 +1,38 @@
 import MapKit
 import SwiftUI
+import UserNotifications
 import WebKit
 import WidgetKit
 
-@main final class AppDelegate: UIResponder, UIApplicationDelegate {
+@main final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterDelegate {
+    /// The open screen, and a flight to show once there is one
+    static weak var screen: Screen?
+    static var tapped: String?
+    private static var asked: [([String: Any]) -> Void] = []
+    /// The address alerts go to. The phone's question only appears when `ask` is true
+    static func address(ask: Bool, _ done: @escaping ([String: Any]) -> Void) {
+        let c = UNUserNotificationCenter.current()
+        c.getNotificationSettings { s in
+            func go(_ ok: Bool) { DispatchQueue.main.async { if ok { asked.append(done); UIApplication.shared.registerForRemoteNotifications() } else { done(["denied": true]) } } }
+            switch s.authorizationStatus {
+            case .authorized, .provisional, .ephemeral: go(true)
+            case .notDetermined where ask: c.requestAuthorization(options: [.alert, .sound]) { ok, _ in go(ok) }
+            default: go(false)
+            }
+        }
+    }
+    private func answer(_ o: [String: Any]) { let l = Self.asked; Self.asked = []; l.forEach { $0(o) } }
+    func application(_ a: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken d: Data) { answer(["token": d.map { String(format: "%02x", $0) }.joined()]) }
+    func application(_ a: UIApplication, didFailToRegisterForRemoteNotificationsWithError e: Error) { answer(["error": e.localizedDescription]) }
+    /// Each alert also brings the widgets up to date
+    func application(_ a: UIApplication, didReceiveRemoteNotification i: [AnyHashable: Any], fetchCompletionHandler done: @escaping (UIBackgroundFetchResult) -> Void) { WidgetCenter.shared.reloadAllTimelines(); done(.newData) }
+    func userNotificationCenter(_ c: UNUserNotificationCenter, willPresent n: UNNotification, withCompletionHandler done: @escaping (UNNotificationPresentationOptions) -> Void) { done([.banner, .list, .sound]) }
+    func userNotificationCenter(_ c: UNUserNotificationCenter, didReceive r: UNNotificationResponse, withCompletionHandler done: @escaping () -> Void) {
+        if let k = r.notification.request.content.userInfo["k"] as? String { if let s = Self.screen { s.open(k) } else { Self.tapped = k } }
+        done()
+    }
     func application(_ a: UIApplication, didFinishLaunchingWithOptions o: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        UNUserNotificationCenter.current().delegate = self
         #if DEBUG
         setvbuf(stdout, nil, _IOLBF, 0) // so notes reach the build log straight away
         if CommandLine.arguments.contains("-draw") { Draw.all() }
@@ -21,7 +49,9 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     func scene(_ s: UIScene, willConnectTo session: UISceneSession, options o: UIScene.ConnectionOptions) {
         guard let s = s as? UIWindowScene else { return }
         let w = TouchWindow(windowScene: s); w.rootViewController = screen; window = w; w.makeKeyAndVisible()
+        AppDelegate.screen = screen
         link(o.urlContexts)
+        if let k = AppDelegate.tapped { AppDelegate.tapped = nil; screen.open(k) }
     }
     func scene(_ s: UIScene, openURLContexts l: Set<UIOpenURLContext>) { link(l) }
     func sceneDidBecomeActive(_ s: UIScene) { screen.back() }

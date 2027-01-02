@@ -76,7 +76,7 @@ export function tell(w, now, next) {
   if (t.x) { delete t.x; o.push("No longer shown as cancelled. Check with the airline."); }
   if (!v.real) {
     const from = t.d || w.sd, late = v.d - w.sd;
-    if (!v.wait && Math.abs(v.d - from) >= 15 * M) {
+    if (!v.wait && Math.abs(v.d - from) >= (v.guess && t.d ? 25 : 15) * M) {
       t.d = v.d;
       o.push(v.guess ? `Likely to leave about ${A(v.d)}. ${s.here ? "Your plane has only just arrived." : `Your plane is still on its way to ${w.a.city}.`}` : late >= 5 * M ? `Now leaving at ${A(v.d)}, ${dur(late)} late.` : `Back to leaving at ${A(v.d)}.`);
     }
@@ -90,7 +90,7 @@ export function tell(w, now, next) {
   } else if (s.off) {
     if (!t.off) { t.off = t.out = 1; t.e = v.e; if (s.off > old) o.push(`Took off at ${A(s.off)}. Due at the gate ${B(v.e)}.`); }
     else if (Math.abs(v.e - (t.e || v.e)) >= (v.e - now > 2 * H ? 45 : 20) * M) { t.e = v.e; o.push(`Now due at the gate ${B(v.e)}.`); }
-  } else if (s.out && !t.out) { t.out = 1; if (s.out > old) o.push(`Left the gate at ${A(s.out)}.`); }
+  } // leaving the gate isn't worth a buzz of its own: take-off follows within minutes
   // The next flight, if you change planes
   if (next && w.conn && !s.cancelled && !next.s.cancelled && now > w.sd - 24 * H) {
     const nd = times(next, now).d, gap = nd - v.e, l = level(gap, w.conn.need);

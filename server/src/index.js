@@ -42,7 +42,7 @@ export default {
       const [title, text] = main == "no key yet" ? ["One step left", "Add TRACKING_KEY in Cloudflare, then refresh this page."] : main == "key refused" ? ["The tracking key was refused", "Copy it again from FlyItalyADSB, save it in Cloudflare, then refresh this page."] : !ok ? ["Running, but not getting positions", "Wait a minute and refresh. If it stays like this, send this page to Claude."] : !d.key ? ["Tracking works. One key to go", "Add FLIGHT_KEY in Cloudflare, then refresh this page."] : ["Your server works", "Live tracking and flight details are both set up."];
       const works = p => p.then(() => "working", e => e?.message || "no answer");
       const [met, gfs] = await Promise.all([works(forecast(51.47, -0.46)), works(winds(Date.now() + 864e5))]);
-      return new Response(page(title, `${text}</p><p>${names}. ${flights}.</p><p>Forecast: ${met}. Winds: ${gfs}.`), { headers: { ...head, "content-type": "text/html; charset=utf-8" } });
+      return new Response(page(title, `${text}</p><p>${names}. ${flights}.</p><p>Forecast: ${met}. Winds: ${gfs}. iPhone app alerts: ${d.app || "no answer"}.`), { headers: { ...head, "content-type": "text/html; charset=utf-8" } });
     }
     const m = /^\/v2\/reg\/([A-Za-z0-9-]{2,10})$/.exec(u.pathname);
     if (!m) return json({ error: "Not found." }, 404);
