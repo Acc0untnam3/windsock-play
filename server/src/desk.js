@@ -3,6 +3,7 @@
 // their own (`who`). The owner's space is "o". Guests share a capped part of the allowance.
 import { M, H, read, has, inbound, neighbours, pairs, see, times, tell, plan, leaveBy, heed } from "./flight.js";
 import { airport, covers, overlay } from "./airports.js";
+import { inUS, notices, usNow } from "./us.js";
 import { SITE, shared } from "./positions.js";
 import { encryptPush, newVapid, vapidHeader } from "./push.js";
 import { appKeys, appStatus, sendApp } from "./apns.js";
@@ -223,10 +224,10 @@ export class Desk {
     for (const w of live) {
       if (!wanted(w)) continue;
       const who = w.who || OWNER;
-      w.cov = { d: covers(w.from, this.env), a: covers(w.to, this.env) };
+      w.cov = { d: covers(w.from, this.env), a: covers(w.to, this.env), u: inUS(w.a.tz) || inUS(w.b.tz) };
       let p = plan(w, now, leftFor(s, who), share(who));
       if (p.over) { if (now > times(w, now).e + 6 * H) { for (const t in shares) if (shares[t].k === id(w)) delete shares[t]; delete all[id(w)]; } else next = Math.min(next, times(w, now).e + 6 * H + M); if (all[id(w)]) await this.alert(w, all, subs, s, now, shares); continue; }
-      if (p.dep || p.arr) await this.board(w, p);
+      if (p.dep || p.arr || p.us) await this.board(w, p);
       if (p.track && w.s.reg) await this.look(w);
       if (key && (p.paid || (p = plan(w, now, leftFor(s, who), share(who))).paid)) {
         w.n++;
@@ -263,6 +264,7 @@ export class Desk {
     const s = w.s, now = Date.now(), ask = (...a) => airport(...a, this.env).catch(() => null);
     if (p.dep) { s.askD = now; const r = await ask(w.from, "D", w.num, w.sd, w.to); if (r) s.fd = r; }
     if (p.arr) { s.askA = now; const r = await ask(w.to, "A", w.num, w.sa, w.from); if (r) s.fa = r; }
+    if (p.us) { s.askU = now; const n = await usNow(), v = times(w, now); if (Date.now() - n.at < 20 * M) s.usn = { at: n.at, l: notices(n.l, { from: w.from, to: w.to, d: v.d, e: v.e, atz: w.a.tz, btz: w.b.tz }).slice(0, 3) }; else delete s.usn; }
     heed(w, Date.now());
   }
   async look(w) {
@@ -348,7 +350,7 @@ export class Desk {
   about(w, now) {
     const v = times(w, now), s = w.s, p = s.pos && now - s.pos.at < 30 * M && v.phase !== "before" && v.phase !== "waiting" ? { lat: s.pos.lat, lon: s.pos.lon, track: s.pos.track, at: s.pos.at } : null;
     const place = (c, q) => ({ code: c, city: q.city, tz: q.tz, lat: q.lat, lon: q.lon });
-    return { num: w.num, air: s.air, from: place(w.from, w.a), to: place(w.to, w.b), sd: w.sd, sa: w.sa, d: v.d, e: v.e, phase: v.phase, guess: v.guess, off: s.off, on: s.on, dt: s.dt, dg: s.dg, at: s.at, belt: s.belt, airports: [s.fd, s.fa].filter(x => x?.url).map(x => ({ n: x.by, url: x.url })).filter((x, i, l) => l.findIndex(y => y.n === x.n) === i), pos: p, seen: Math.max(s.checked || 0, s.pos?.at || 0), now };
+    return { num: w.num, air: s.air, from: place(w.from, w.a), to: place(w.to, w.b), sd: w.sd, sa: w.sa, d: v.d, e: v.e, phase: v.phase, guess: v.guess, off: s.off, on: s.on, dt: s.dt, dg: s.dg, at: s.at, belt: s.belt, note: !v.real && s.usn && now - s.usn.at < 30 * M ? s.usn.l[0]?.t : undefined, airports: [s.fd, s.fa].filter(x => x?.url).map(x => ({ n: x.by, url: x.url })).filter((x, i, l) => l.findIndex(y => y.n === x.n) === i), pos: p, seen: Math.max(s.checked || 0, s.pos?.at || 0), now };
   }
 
   // ---- backup: encrypted on the device, so this only ever holds unreadable text

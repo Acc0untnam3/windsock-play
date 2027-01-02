@@ -1,11 +1,14 @@
 // Flight times, gates and belts straight from the airports that publish them officially. Free, so they come before paid checks.
-// Norway is open to everyone. Sweden and Finland need a free key of the owner's own, and stay off without one.
+// Norway and Tel Aviv are open to everyone. Sweden and Finland need a free key of the owner's own, and stay off without one.
 import { M, H } from "./flight.js";
+import { inUS, notices, usNow } from "./us.js";
 const AGENT = { "user-agent": "Airsock (+https://acc0untnam3.github.io/windsock-play/)" }, BIG = 3_000_000;
 const set = s => new Set(s.split(" ")), at = t => Date.parse(t || "") || 0, day = t => new Date(t).toISOString().slice(0, 10);
 // SK0267 and SK267 are the same flight
 export const plain = n => String(n || "").toUpperCase().replace(/\s/g, "").replace(/^([A-Z0-9]{2})0*(\d+[A-Z]?)$/, "$1$2");
 const tag = (x, k) => new RegExp(`<${k}>([^<]*)</${k}>`).exec(x)?.[1].trim() || "";
+// A clock time in some place, as a moment
+const local = (t, tz) => { const u = at(t && t.slice(0, 19) + "Z"); if (!u) return 0; const off = x => at(new Intl.DateTimeFormat("sv-SE", { timeZone: tz, dateStyle: "short", timeStyle: "medium" }).format(x).replace(" ", "T") + "Z") - x; return u - off(u - off(u)); };
 const text = v => v == null || v === "" ? undefined : String(v).trim().slice(0, 12) || undefined;
 const blocks = (t, id) => { const o = []; for (const m of t.matchAll(/<flight(?:\s[^>]*)?>([\s\S]*?)<\/flight>/g)) o.push({ x: m[1], id: plain(tag(m[1], id)) }); return o; };
 
@@ -17,6 +20,14 @@ const FEEDS = [
       const s = /<status\s+code="(\w)"(?:\s+time="([^"]+)")?/.exec(x) || [], who = tag(x, "codeshareAirlineDesignators").split(";"), no = tag(x, "codeshareFlightNumbers").split(";");
       return { ids: [id, ...who.map((w, i) => w && plain(w.trim() + (no[i] || "")))], st: at(tag(x, "schedule_time")), ends: [tag(x, "airport"), ...tag(x, "via_airport").split(/[,;\s]+/)], off: s[1] === "C",
         rt: s[1] === "E" ? at(s[2]) : 0, act: s[1] === (way === "D" ? "D" : "A") ? at(s[2]) : 0, gate: text(tag(x, "gate")), belt: text(tag(x, "belt") || tag(x, "belt_number")) };
+    }) },
+  // Times, terminals and cancellations, but no gates or belts, so paid checks still look for those (`part`)
+  { name: "Israel Airports Authority", url: "https://data.gov.il/dataset/flydata", hold: 8 * M, free: true, part: true, // the source changes every 15 minutes
+    codes: set("TLV"),
+    ask: (c, k, way, t, num) => { const m = /^([A-Z0-9]{2})(\d+)$/.exec(plain(num)) || [], n = m[2] || "0"; return [`https://data.gov.il/api/3/action/datastore_search?resource_id=e83f763b-b7d7-479e-b172-ae981ddc6de5&limit=40&filters=${encodeURIComponent(JSON.stringify({ CHOPER: m[1] || "", CHFLTN: [...new Set([n, n.padStart(3, "0"), n.padStart(4, "0")])] }))}`, { accept: "application/json" }]; }, slot: (way, t, num) => plain(num),
+    rows: (t, way) => (JSON.parse(t)?.result?.records || []).filter(f => f.CHAORD === way).map(f => {
+      const st = local(f.CHSTOL, "Asia/Jerusalem"), pt = local(f.CHPTOL, "Asia/Jerusalem"), s = String(f.CHRMINE || "").toUpperCase();
+      return { ids: [plain(f.CHOPER + f.CHFLTN)], st, ends: [f.CHLOC1], off: /^CANCEL/.test(s), rt: pt && Math.abs(pt - st) >= M ? pt : 0, act: s === (way === "D" ? "DEPARTED" : "LANDED") ? pt : 0, term: text(f.CHTERM) };
     }) },
   { name: "Swedavia", url: "https://www.swedavia.com", hold: 10 * M, key: "SWEDAVIA_KEY", most: 9500, // the free plan is 10,000 requests a month
     codes: set("ARN BMA GOT MMX LLA UME OSD VBY RNB KRN"),
@@ -36,13 +47,13 @@ export const covers = (c, env) => !!feedOf(c, env);
 
 // Answers are shared by everyone. One that fails isn't asked again straight away, and a recent older one stands in for it
 const held = new Map(), counts = {};
-async function board(f, c, way, t, env) {
-  const now = Date.now(), k = [f.name, c, f.slot(way, t)].join("|"), had = held.get(k);
+async function board(f, c, way, t, env, num) {
+  const now = Date.now(), k = [f.name, c, f.slot(way, t, num)].join("|"), had = held.get(k);
   if (had && now - had.asked < f.hold) return had.job.then(() => had);
   const mon = f.name + day(now).slice(0, 7); if (f.most && (counts[mon] || 0) >= f.most) return had || null;
   counts[mon] = (counts[mon] || 0) + 1;
   for (const [x, v] of held) if (now - v.asked > 30 * M) held.delete(x);
-  const [url, headers] = f.ask(c, env?.[f.key]?.trim(), way, t), n = { asked: now, at: had?.at || 0, t: had?.t || "", way: {} };
+  const [url, headers] = f.ask(c, env?.[f.key]?.trim(), way, t, num), n = { asked: now, at: had?.at || 0, t: had?.t || "", way: {} };
   n.job = (async () => {
     try { const r = await fetch(url, { headers: { ...AGENT, ...headers }, signal: AbortSignal.timeout(8000) }); if (!r.ok) { await r.body?.cancel(); n.why = r.status; return; } const b = await r.text(); if (b.length < BIG) { n.t = b; n.at = Date.now(); } } catch (e) { n.why = e?.name === "TimeoutError" ? "timed out" : "no answer"; }
   })();
@@ -51,14 +62,14 @@ async function board(f, c, way, t, env) {
 // What the airport says about one end of a flight: way "D" where it leaves, "A" where it lands. Null when it says nothing
 export async function airport(c, way, num, sched, other, env) {
   const f = feedOf(c, env); if (!f) return null;
-  const b = await board(f, c, way, sched, env); if (!b?.t || Date.now() - b.at > 20 * M) return null;
+  const b = await board(f, c, way, sched, env, num); if (!b?.t || Date.now() - b.at > 20 * M) return null;
   let rows; try { rows = b.way[way] ||= f.rows(b.t, way); } catch { return null; }
   const id = plain(num), r = rows.filter(r => r.st && r.ids.includes(id) && Math.abs(r.st - sched) < 3 * H && (!r.ends.filter(Boolean).length || r.ends.includes(other))).sort((x, y) => Math.abs(x.st - sched) - Math.abs(y.st - sched))[0];
-  return r ? { ...r, ids: undefined, ends: undefined, at: b.at, by: f.name, url: f.url } : null;
+  return r ? { ...r, ids: undefined, ends: undefined, at: b.at, part: f.part, by: f.name, url: f.url } : null;
 }
 // For the server's own status page
 export async function feedStatus(env) {
-  const o = []; for (const [n, c] of [["Norway", "OSL"], ["Sweden", "ARN"], ["Finland", "HEL"]]) { const f = feedOf(c, env); if (!f) { o.push(`${n}: no key yet`); continue; } const b = await board(f, c, "D", Date.now(), env); let k = 0; try { k = b?.t ? f.rows(b.t, "D").length : 0; } catch {} o.push(`${n}: ${k ? "working" : b?.why || "no flights listed"}`); }
+  const o = []; for (const [n, c] of [["Norway", "OSL"], ["Tel Aviv", "TLV"], ["Sweden", "ARN"], ["Finland", "HEL"]]) { const f = feedOf(c, env); if (!f) { o.push(`${n}: no key yet`); continue; } const b = await board(f, c, "D", Date.now(), env, "LY315"); let k = 0; try { k = b?.t ? f.rows(b.t, "D").length : 0; } catch {} o.push(`${n}: ${k ? "working" : b?.why || "no flights listed"}`); }
   return o.join(", ");
 }
 
@@ -73,15 +84,16 @@ export async function overlay(list, num, env) {
       by.set(D.by, D.url); if (D.gate) d.gate = D.gate; if (D.term) d.terminal = D.term; if (D.off) l.status = "Canceled";
       if (D.act || D.rt) { d.revisedTime = stamp(D.act || D.rt, d.scheduledTime); if (D.act && /^(expected|unknown|check-?in|boarding|gateclosed|delayed)?$/i.test(l.status || "")) l.status = "Departed"; }
       if (D.reg && !l.aircraft?.reg) (l.aircraft ||= {}).reg = D.reg;
-      if (!d.runwayTime || A?.act) fresh = Math.max(fresh, D.at);
+      if (!D.part && (!d.runwayTime || A?.act)) fresh = Math.max(fresh, D.at);
     }
     if (A) {
       by.set(A.by, A.url); if (A.gate) a.gate = A.gate; if (A.term) a.terminal = A.term; if (A.belt) a.baggageBelt = A.belt; if (A.off) l.status = "Canceled";
       const left = D?.act || u(d.runwayTime) || u(d.revisedTime) || sd;
       if (A.act && A.act > left + (sa - sd) * .5) { if (!a.runwayTime) a.runwayTime = stamp(A.act, a.scheduledTime); l.status = "Arrived"; }
       else if (A.rt && A.rt - left > (sa - sd) * .8) a.revisedTime = stamp(A.rt, a.scheduledTime);
-      if (d.runwayTime || A.act || D?.act) fresh = Math.max(fresh, A.at);
+      if (!A.part && (d.runwayTime || A.act || D?.act)) fresh = Math.max(fresh, A.at);
     }
+    if (!d.runwayTime && sd > now - 6 * H && sd < now + 6 * H) { const q = { from: f, to: t, d: Math.max(now, u(d.revisedTime) || sd), e: u(a.revisedTime) || sa, atz: d.airport.timeZone || "", btz: a.airport.timeZone || "" }; if (inUS(q.atz) || inUS(q.btz)) { const n = await usNow(), x = now - n.at < 20 * M && notices(n.l, q)[0]; if (x) l.notice = { t: x.t, at: n.at }; } }
     if (by.size) { l.airports = [...by].map(([n, url]) => ({ n, url })); d.quality = [...new Set([...(d.quality || []), "Live"])]; }
   }
   return fresh; // when the airport that matters now last answered, or 0

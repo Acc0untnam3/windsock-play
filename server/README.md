@@ -27,9 +27,14 @@ They go to the web version by standard web push, and to the iPhone app through A
 **Airports' own times and gates.** Where airports publish them officially, they are used first, and cost no units: gates, new times, cancellations, landing and belts. Paid checks then only find out which plane it is and where it has been, and take over again by themselves if a feed stops. See `src/airports.js`.
 
 - Norway, 42 airports including Oslo and Bergen: [Avinor](https://www.avinor.no). Open to everyone, no key. Asked at most once every 3 minutes per airport. It must be credited as "Flight data from Avinor", with a link, beside the data.
+- Tel Aviv: the Israel Airports Authority's open data on data.gov.il. No key, commercial use allowed with a credit. Times, terminals and cancellations, but no gates or belts, so paid checks still look for those.
 - Sweden, 10 airports including Stockholm Arlanda: Swedavia. Secret: `SWEDAVIA_KEY`, from a free FlightInfo subscription at apideveloper.swedavia.se (10,000 requests a month; it stops at 9,500). Read its terms before a public release. Not yet tried with a real key.
 - Finland, 19 airports including Helsinki: Finavia. Secret: `FINAVIA_KEY`, from a free Public Flights subscription at apiportal.finavia.fi. Read its terms before a public release. Not yet tried with a real key.
 - Left out on purpose: Amsterdam, which needs its approval for commercial use, and Hong Kong, whose open data only covers the day before.
+
+- Also left out: Phoenix, which only publishes past months.
+
+**US airport delays.** The FAA's public status feed says which US airports have ground stops, delays or closures. No key. It is read from 6 hours before a flight to or from the US, shown on the card, and told once if it is serious. It is about an airport, not a flight. Most of its "closures" only shut out private or military planes, and those are ignored. See `src/us.js`.
 
 **Arrival estimate.** Once a plane is in the air, its position says when it will land. The sum (`toGo`) was fitted to half of 5,100 real flights in adsb.lol's open archive (3 November 2026, ODbL) and checked on the other half.
 
