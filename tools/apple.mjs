@@ -39,6 +39,9 @@ try {
     for (const capabilityType of add) await api('/v1/bundleIdCapabilities', 'POST', { data: { type: 'bundleIdCapabilities', attributes: { capabilityType }, relationships: { bundleId: { data: { type: 'bundleIds', id: id.id } } } } });
     say(identifier, `${made ? 'Registered' : 'Already registered'}. ${add.length ? `Turned on ${add.join(' and ')}` : 'Everything it needs is on'}`);
   }
+  // Signing papers: only kinds, names and states are printed
+  for (const [what, path, f] of [['Profiles', '/v1/profiles?limit=50', (x) => `${x.attributes.name} ${x.attributes.profileState}`], ['Certificates', '/v1/certificates?limit=50', (x) => `${x.attributes.certificateType} until ${String(x.attributes.expirationDate).slice(0, 10)}`]])
+    try { say(what, (await api(path)).data.map(f).join('\n') || 'none'); } catch (e) { say(what, e.message); }
   const app = (await api('/v1/apps?filter[bundleId]=app.windsock.flights')).data.find((a) => a.attributes.bundleId === 'app.windsock.flights');
   say('App Store Connect', app ? 'The app page exists' : 'No app page yet');
   // The latest crashes that testers chose to send. Only the technical part is printed: nothing about who sent it
