@@ -120,9 +120,10 @@ export class Desk {
     // Where the airport publishes its own times and gates, they are added here. If they answer the question by themselves, no unit is spent
     const had = await this.store.get("c:" + path), old = had && Date.now() - had.at, legs = had && JSON.parse(had.t), heard = legs && old < (fresh ? 45 * M : 3 * H) && legs.every?.(l => l.aircraft?.reg || old < 45 * M) ? await overlay(legs, num, this.env) : 0;
     const out = (r, l, at) => { const o = new Response(JSON.stringify(l), r), a = +r.headers.get("x-windsock-age") || 0; if (at) o.headers.set("x-windsock-age", String(Math.min(a, Date.now() - at))); return o; };
+    if (heard) await this.known(legs, num);
     if (heard) return out(new Response("", { headers: { "content-type": "application/json", "x-windsock-left": String(leftFor(s, who)), "x-windsock-age": String(old) } }), legs, heard);
     const r = await this.ask(key, s, path, fresh, false, who); if (!r.ok) return r;
-    const l = await r.json(); return out(r, l, await overlay(l, num, this.env));
+    const l = await r.json(); await this.known(l, num); return out(r, l, await overlay(l, num, this.env));
   }
   // Space for one more guest, letting go of the one away longest who has nothing saved here
   room(s, now) {
@@ -166,7 +167,16 @@ export class Desk {
   async keepFor([, num, day], now) {
     const l = Object.values(await this.flights()).filter(w => w.num === num.toUpperCase() && w.day === day);
     if (!l.length) return 10 * M;
-    return Math.min(...l.map(w => { const v = times(w, now); return w.s.on ? (w.s.belt ? 12 * H : 9 * M) : v.d - now > 6 * H ? 3 * H : v.d - now > 3 * H ? H : 25 * M; }));
+    return Math.min(...l.map(w => { const v = times(w, now); return w.s.on ? (w.s.belt ? 12 * H : 9 * M) : v.d - now > 6 * H ? 3 * H : v.d - now > 3 * H ? H : !w.s.dg && !v.real && v.d - now < 130 * M ? 11 * M : 25 * M; }));
+  }
+  // A kept answer can be older than what the alerts found since: add the gates and belt from there
+  async known(legs, num) {
+    if (!Array.isArray(legs)) return;
+    for (const w of Object.values(await this.flights())) if (w.num === num.toUpperCase()) for (const l of legs) {
+      const d = l.departure, a = l.arrival, at = Date.parse(String(d?.scheduledTime?.utc || "").replace(" ", "T"));
+      if (d?.airport?.iata !== w.from || a?.airport?.iata !== w.to || !(Math.abs(at - w.sd) < 3 * H)) continue;
+      if (w.s.dg && !d.gate) d.gate = w.s.dg; if (w.s.ag && !a.gate) a.gate = w.s.ag; if (w.s.belt && !a.baggageBelt) a.baggageBelt = w.s.belt;
+    }
   }
   // An answer one device asked for also updates the flights being watched
   async learn([, num, day], text) {
@@ -224,16 +234,17 @@ export class Desk {
     const id = w => keyFor(w.who || OWNER, w.k), live = Object.values(all).sort((x, y) => ((x.who || OWNER) !== OWNER) - ((y.who || OWNER) !== OWNER)); // the owner's checks also answer for guests on the same flight
     const wanted = w => !(s.closed && (w.who || OWNER) !== OWNER) && (w.by.some(d => (subs[d] || w.wid?.includes(d)) && s.devices?.[d]) || Object.values(shares).some(x => x.k === id(w)));
     const share = o => live.filter(w => (w.who || OWNER) === o && wanted(w) && !w.s.on && new Date(w.sd).toISOString().slice(0, 7) === month()).length;
+    const gates = (await this.store.get("gates")) || {}; let taught = false;
     for (const w of live) {
       if (!wanted(w)) continue;
       const who = w.who || OWNER;
       w.cov = { d: covers(w.from, this.env), a: covers(w.to, this.env), u: inUS(w.a.tz) || inUS(w.b.tz) };
-      let p = plan(w, now, leftFor(s, who), share(who));
+      let p = plan(w, now, leftFor(s, who), share(who), gates[w.from]);
       if (p.over) { if (now > times(w, now).e + 6 * H) { for (const t in shares) if (shares[t].k === id(w)) delete shares[t]; delete all[id(w)]; } else next = Math.min(next, times(w, now).e + 6 * H + M); if (all[id(w)]) { await this.alert(w, all, subs, s, now, shares); next = Math.min(next, await this.lock(w, all, s)); } continue; }
       if (p.dep || p.arr || p.us) await this.board(w, p);
       if (p.track && w.s.reg) await this.look(w);
-      if (key && (p.paid || (p = plan(w, now, leftFor(s, who), share(who))).paid)) {
-        w.n++;
+      if (key && (p.paid || (p = plan(w, now, leftFor(s, who), share(who), gates[w.from])).paid)) {
+        if (p.hunt) w.h = (w.h || 0) + 1; else w.n++;
         const both = live.filter(x => x.num === w.num && x.day === w.day), one = w.s, ask = async path => { const r = await this.ask(key, s, path, true, true, who); return r.ok ? JSON.parse(await r.text()) : undefined; };
         // Before it leaves, ask what its plane is doing all day: the same price, and it shows the flight that brings it too
         let j = one.reg && !one.maybe && !one.out && !one.off && !one.on && one.not !== one.reg && /^[A-Z0-9-]{2,10}$/.test(one.reg) ? await ask(`/flights/reg/${one.reg}/${w.day}`) : null;
@@ -253,9 +264,16 @@ export class Desk {
         }
       }
       heed(w, Date.now());
+      // Learn how far ahead each airport names its gates, so checks aren't spent too early or where there never is one
+      if (w.s.dg) w.gAt ||= Date.now();
+      if (!w.taught && times(w, Date.now()).real && w.n + (w.h || 0) > 2) {
+        const g = gates[w.from] ||= [0, 0, 0], ahead = w.gAt ? Math.round(((w.s.dep || w.sd) - w.gAt) / M) : 0;
+        w.taught = taught = true; g[0]++; if (w.gAt) { g[1]++; g[2] = Math.max(ahead, Math.round(g[2] * .8)); }
+      }
       await this.alert(w, all, subs, s, Date.now(), shares);
-      p = plan(w, Date.now(), leftFor(s, who), share(who)); next = Math.min(next, p.over ? now + 10 * M : p.next, await this.lock(w, all, s));
+      p = plan(w, Date.now(), leftFor(s, who), share(who), gates[w.from]); next = Math.min(next, p.over ? now + 10 * M : p.next, await this.lock(w, all, s));
     }
+    if (taught) await this.store.put("gates", gates);
     await this.sweep(s, now);
     await this.store.put("w", all); await this.store.put("shares", shares); await this.store.put("subs", subs);
     await this.store.delete("due");

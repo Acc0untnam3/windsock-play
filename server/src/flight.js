@@ -165,7 +165,7 @@ export function tell(w, now, next) {
 
 // When to look next. Tracking is free, so it does most of the work. Paid checks happen only at moments that matter.
 const BEFORE = [[-720, 0], [-480, 0], [-400, 2], [-300, 1], [-200, 1], [-120, 1], [-60, 0], [-25, 2]], AFTER = [[8, 2], [25, 1]]; // minutes, importance
-export function plan(w, now, left, share) {
+export function plan(w, now, left, share, gs) {
   const s = w.s, v = times(w, now), cov = w.cov || {}, airD = cov.d && s.fd && !s.fd.part && now - s.fd.at < 30 * M, airA = cov.a && s.fa && !(s.fa.part && s.on) && now - s.fa.at < 30 * M, seenIt = s.etaAt && now - s.etaAt < 40 * M, over = s.cancelled ? !!w.told.x : s.on ? now > s.on + 45 * M || !!s.belt : now > Math.max(v.e, w.sa) + 6 * H;
   if (over) return { over: true };
   const allow = Math.min(16, Math.max(3, Math.floor((left - 40) / 2 / Math.max(1, share)))), min = left < 20 ? 9 : left < 60 ? 2 : allow < 7 ? 1 : 0, base = s.dep || w.sd, slots = [];
@@ -176,15 +176,18 @@ export function plan(w, now, left, share) {
   else if (!s.on) { if (v.real && min < 2 && !seenIt) slots.push(v.e - 45 * M); if (min < 9) slots.push(v.e + 6 * M, v.e + 25 * M, v.e + 60 * M); }
   else if (!s.belt && !airA) for (const [m, i] of AFTER) if (i >= min) slots.push(s.on + m * M);
   const seen = s.checked || 0, kept = v.real || now > w.sa + (base - w.sd) ? 0 : now < base ? 6 : 2, room = w.n < allow - Math.min(kept, allow - 2), doubt = v.guess && now - seen > (now > base - 3 * H ? 50 : 100) * M && min < 2; // some are kept back for landing and bags
-  const paid = room && min < 9 && now - seen >= 8 * M && (slots.some(t => t > seen && t <= now) || doubt || !seen && base - now < 24 * H);
+  // No gate yet and it is nearly time: look every twelve minutes until there is one, while the month has plenty left.
+  // gs is what this airport did before: flights seen, flights with a gate, and how many minutes ahead it came
+  const from = gs?.[1] ? Math.min(180, Math.max(60, gs[2] + 15)) : 130, open = base - from * M, shut = base - 12 * M, seek = !v.real && !s.dg && !airD && !v.guess && !(gs?.[0] >= 3 && !gs[1]) && (w.h || 0) < 9 && left - 40 > 24 * Math.max(1, share) && now < shut;
+  const due = min < 9 && now - seen >= 8 * M && (slots.some(t => t > seen && t <= now) || doubt || !seen && base - now < 24 * H), hunt = seek && now >= open && now - seen >= 12 * M - 30_000 && !(room && due), paid = room && due || hunt;
   const every = !s.reg || s.on ? 0 : s.off ? (v.e - now < 40 * M ? 4 : 15) : now > v.d - 15 * M ? (now > base + 3 * H ? 6 : 2) : now > base - 3 * H ? 10 : now > base - 5 * H ? 15 : 0;
   // The airports' own boards, free: now and then from half a day before, often near the time
   const gapD = cov.d && !v.real && now > base - 11.5 * H ? (now > base - 3 * H ? 5 : 20) * M : 0, gapU = cov.u && !v.real && now > base - 6 * H ? (now > base - 2 * H ? 5 : 10) * M : 0, gapA = cov.a && !(s.on && (s.belt || s.fa?.part)) && v.real && now > v.e - 2 * H ? 5 * M : 0;
   const coming = slots.filter(t => t > now), lv = leaveBy(w); if (lv && lv - 30 * M > now) coming.push(lv - 30 * M);
-  if (every) coming.push(now + every * M); else if (s.reg && !v.real && base - 5 * H > now) coming.push(base - 5 * H);
+  if (seek) coming.push(now < open ? open : Math.min(Math.max(now + M, seen + 12 * M), shut)); if (every) coming.push(now + every * M); else if (s.reg && !v.real && base - 5 * H > now) coming.push(base - 5 * H);
   for (const [g, k] of [[gapD, "askD"], [gapA, "askA"], [gapU, "askU"]]) if (g) coming.push(Math.max(now + M, (s[k] || 0) + g));
   if (cov.u && !v.real && now <= base - 6 * H) coming.push(base - 6 * H + M);
   if (cov.d && !v.real && now <= base - 11.5 * H) coming.push(base - 11.5 * H + M);
   coming.push(s.on ? s.on + 46 * M : Math.max(v.e, w.sa) + 6 * H + M);
-  return { paid, track: !!every, dep: gapD && now - (s.askD || 0) >= gapD - 30_000, us: gapU && now - (s.askU || 0) >= gapU - 30_000, arr: gapA && now - (s.askA || 0) >= gapA - 30_000, next: Math.max(now + M, Math.min(...coming.filter(t => t > now))) };
+  return { paid, hunt, track: !!every, dep: gapD && now - (s.askD || 0) >= gapD - 30_000, us: gapU && now - (s.askU || 0) >= gapU - 30_000, arr: gapA && now - (s.askA || 0) >= gapA - 30_000, next: Math.max(now + M, Math.min(...coming.filter(t => t > now))) };
 }
